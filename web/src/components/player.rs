@@ -234,6 +234,8 @@ pub fn Player(
             let Some(a) = audio.borrow().as_ref().cloned() else {
                 return;
             };
+            a.set_muted(false);
+            a.set_volume(volume.get_untracked());
             let start = pending_target(&pending_start).min(track_duration);
             if start > 0.0 {
                 a.set_current_time(start);
@@ -276,10 +278,22 @@ pub fn Player(
                                 loading.set(false);
                                 if name == "NotAllowedError" {
                                     needs_gesture.set(true);
+                                    is_playing.set(false);
+                                    a.set_muted(true);
+                                    if let Ok(muted_play) = a.play() {
+                                        wasm_bindgen_futures::spawn_local(async move {
+                                            if wasm_bindgen_futures::JsFuture::from(muted_play)
+                                                .await
+                                                .is_ok()
+                                            {
+                                                is_playing.set(true);
+                                            }
+                                        });
+                                    }
                                 } else {
                                     error.set(Some(format!("play failed: {name}")));
+                                    is_playing.set(false);
                                 }
-                                is_playing.set(false);
                             }
                         }
                     });
@@ -648,11 +662,11 @@ pub fn Player(
                     needs_gesture.set(false);
                     play_now();
                 }
-                    class="absolute inset-0 z-40 flex items-center justify-center gap-2 rounded-lg bg-brand-deep/90 text-sm font-medium text-white backdrop-blur-sm">
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="h-5 w-5">
+                    class="fixed inset-x-4 bottom-6 z-[70] mx-auto flex max-w-md items-center justify-center gap-3 rounded-xl border border-brand-accent/70 bg-brand-accent px-5 py-4 text-base font-bold text-white shadow-2xl shadow-brand-accent/30">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="h-6 w-6 animate-pulse">
                         <path d="M8 5v14l11-7z"/>
                     </svg>
-                    {t("Click to enable audio")}
+                    {t("Enable sound")}
                 </button>
                 }
             })}
