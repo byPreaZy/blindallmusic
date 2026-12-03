@@ -267,8 +267,6 @@ pub fn Player(
                             }
                             if active_id.get().is_none() && preloaded_id.borrow().is_none() {
                                 let _ = a.pause();
-                                let _ = a.remove_attribute("src");
-                                a.load();
                             }
                             priming.set(false);
                         });

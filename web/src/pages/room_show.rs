@@ -1169,6 +1169,15 @@ pub fn RoomPage() -> impl IntoView {
 
                         <PartyPanel room_id=room_id.get_untracked() party=party can_host=can_host_party feedback=party_feedback/>
 
+                        {move || (round.get().map(|r| r.current == 1).unwrap_or(false)
+                            && track.get().is_none()
+                            && !round_finished.get()).then(|| view! {
+                            <div class="mb-3 flex items-center justify-center gap-3 rounded-lg border border-brand-accent/40 bg-brand-accent/15 px-4 py-3 text-sm font-semibold text-white shadow-lg">
+                                <span class="h-4 w-4 animate-spin rounded-full border-2 border-brand-accent border-t-transparent"></span>
+                                {t("Game starting")}
+                            </div>
+                        })}
+
                         <div class="room-show-player mb-2 min-w-0 md:mb-8">
                             <Player
                                 track=track
