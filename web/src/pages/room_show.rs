@@ -555,8 +555,8 @@ pub fn RoomPage() -> impl IntoView {
                 return;
             }
             round.set(data.round);
-            track.set(data.track);
             start_offset.set(data.start_time);
+            track.set(data.track);
             pad_clock_base.set(js_sys::Date::now() / 1000.0 - data.start_time);
             scores.set(parse_scores(&data.scores));
             round_id.set(data.round_id);
@@ -786,12 +786,17 @@ pub fn RoomPage() -> impl IntoView {
             }
         });
         on!("TrackPlayed", move |e| {
-            pad_clock_base.set(
-                e["round"]["current_track_started_at"]
-                    .as_str()
-                    .map(|s| js_sys::Date::parse(s) / 1000.0)
-                    .filter(|v| v.is_finite())
-                    .unwrap_or_else(|| js_sys::Date::now() / 1000.0),
+            let now_epoch = js_sys::Date::now() / 1000.0;
+            let started_epoch = e["round"]["current_track_started_at"]
+                .as_str()
+                .map(|s| js_sys::Date::parse(s) / 1000.0)
+                .filter(|v| v.is_finite())
+                .unwrap_or(now_epoch);
+            pad_clock_base.set(started_epoch);
+            start_offset.set(
+                (now_epoch - started_epoch)
+                    .max(0.0)
+                    .min(room.get_untracked().track_duration.max(1.0)),
             );
             if let Ok(r) = serde_json::from_value::<Round>(e["round"].clone()) {
                 round.set(Some(r));

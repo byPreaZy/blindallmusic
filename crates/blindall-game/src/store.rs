@@ -248,6 +248,7 @@ pub trait GameStore: Send + Sync {
     async fn create_round(&self, room_id: i64, user_id: Option<i64>, tracks: &[i64])
     -> Result<i64>;
     async fn advance_round(&self, round_id: i64, started_at: DateTime<Utc>) -> Result<()>;
+    async fn mark_track_started(&self, round_id: i64, started_at: DateTime<Utc>) -> Result<()>;
     async fn finish_round(&self, round_id: i64, at: DateTime<Utc>) -> Result<()>;
     async fn set_room_playing(&self, room_id: i64, playing: bool) -> Result<()>;
     async fn load_track(&self, track_id: i64) -> Result<Option<GameTrack>>;

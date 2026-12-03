@@ -19,6 +19,7 @@ pub struct FakeGameStore {
     pub room_playing: Mutex<HashMap<i64, bool>>,
     pub probe_ok: Mutex<bool>,
     pub probe_transient: Mutex<bool>,
+    pub probe_delay_ms: Mutex<u64>,
     pub standings_written: Mutex<Vec<Standing>>,
     pub total_scores: Mutex<Vec<(i64, i64, f64)>>,
     pub required: Mutex<HashMap<i64, usize>>,
@@ -89,6 +90,14 @@ impl GameStore for FakeGameStore {
         r.current_track_started_at = Some(started_at);
         Ok(())
     }
+    async fn mark_track_started(&self, round_id: i64, started_at: DateTime<Utc>) -> Result<()> {
+        let mut rounds = self.rounds.lock().unwrap();
+        let r = rounds
+            .get_mut(&round_id)
+            .ok_or(StoreError::NotFound("round"))?;
+        r.current_track_started_at = Some(started_at);
+        Ok(())
+    }
     async fn finish_round(&self, round_id: i64, at: DateTime<Utc>) -> Result<()> {
         let mut rounds = self.rounds.lock().unwrap();
         if let Some(r) = rounds.get_mut(&round_id) {
@@ -105,6 +114,10 @@ impl GameStore for FakeGameStore {
         Ok(self.tracks.lock().unwrap().get(&track_id).cloned())
     }
     async fn probe_audio(&self, _url: &str) -> crate::store::ProbeResult {
+        let delay_ms = *self.probe_delay_ms.lock().unwrap();
+        if delay_ms > 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+        }
         if *self.probe_transient.lock().unwrap() {
             crate::store::ProbeResult::Transient
         } else if *self.probe_ok.lock().unwrap() {

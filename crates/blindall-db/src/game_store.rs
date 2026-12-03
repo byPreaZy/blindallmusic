@@ -278,6 +278,19 @@ impl GameStore for DbGameStore {
         Ok(())
     }
 
+    async fn mark_track_started(&self, round_id: i64, started_at: DateTime<Utc>) -> Result<()> {
+        sqlx::query(
+            "UPDATE rounds SET current_track_started_at = $1, updated_at = $2 WHERE id = $3",
+        )
+        .bind(started_at)
+        .bind(Utc::now())
+        .bind(round_id)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| StoreError::Other(e.into()))?;
+        Ok(())
+    }
+
     async fn finish_round(&self, round_id: i64, at: DateTime<Utc>) -> Result<()> {
         sqlx::query(
             "UPDATE rounds SET is_playing = false, finished_at = $1, updated_at = $2 \
