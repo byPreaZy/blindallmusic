@@ -20,7 +20,7 @@ const RUNTIME_CACHE = `blindall-rt-${VERSION}`;
 const AUDIO_CACHE = `blindall-audio-${VERSION}`;
 const AUDIO_CACHE_MAX = 80;
 
-const STATIC_RE = /^\/(blindall-web-[^/]+\.(js|wasm)|app-[^/]+\.css|favicon[^/]*\.(png|svg)|apple-touch-icon\.png|manifest\.json|js\/.+|images\/.+)$/;
+const STATIC_RE = /^\/(blindall-web-[^/]+\.(js|wasm)|app-[^/]+\.css|favicon[^/]*\.(png|svg)|apple-touch-icon\.png|manifest\.json|silence\.wav|js\/.+|images\/.+)$/;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

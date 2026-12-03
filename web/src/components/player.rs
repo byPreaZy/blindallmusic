@@ -226,73 +226,6 @@ pub fn Player(
         }
     }
 
-    {
-        let audio = audio.clone();
-        let active_id = active_id.clone();
-        let preloaded_id = preloaded_id.clone();
-        let unlocked = audio_unlocked.clone();
-        let priming = audio_priming.clone();
-        if let Some(doc) = web_sys::window().and_then(|w| w.document()) {
-            let cb = Rc::new(Closure::<dyn FnMut()>::new(move || {
-                if unlocked.get()
-                    || priming.get()
-                    || active_id.get().is_some()
-                    || preloaded_id.borrow().is_some()
-                {
-                    return;
-                }
-                let Some(a) = audio.borrow().as_ref().cloned() else {
-                    return;
-                };
-                if !a.paused() {
-                    unlocked.set(true);
-                    return;
-                }
-                priming.set(true);
-                if !a.current_src().ends_with(SILENT_WAV) {
-                    a.set_src(SILENT_WAV);
-                    a.load();
-                }
-                a.set_muted(false);
-                match a.play() {
-                    Ok(p) => {
-                        let active_id = active_id.clone();
-                        let preloaded_id = preloaded_id.clone();
-                        let unlocked = unlocked.clone();
-                        let priming = priming.clone();
-                        wasm_bindgen_futures::spawn_local(async move {
-                            let ok = wasm_bindgen_futures::JsFuture::from(p).await.is_ok();
-                            if ok {
-                                unlocked.set(true);
-                            }
-                            if active_id.get().is_none() && preloaded_id.borrow().is_none() {
-                                let _ = a.pause();
-                            }
-                            priming.set(false);
-                        });
-                    }
-                    Err(_) => priming.set(false),
-                }
-            }));
-            for event in ["pointerdown", "touchstart", "keydown"] {
-                let _ = doc.add_event_listener_with_callback(
-                    event,
-                    Rc::as_ref(&cb).as_ref().unchecked_ref(),
-                );
-            }
-            let cleanup = SendWrapper::new((doc.clone(), cb.clone()));
-            on_cleanup(move || {
-                let (doc_cleanup, cb_cleanup) = &*cleanup;
-                for event in ["pointerdown", "touchstart", "keydown"] {
-                    let _ = doc_cleanup.remove_event_listener_with_callback(
-                        event,
-                        Rc::as_ref(cb_cleanup).as_ref().unchecked_ref(),
-                    );
-                }
-            });
-        }
-    }
-
     let play_now = {
         let audio = audio.clone();
         let pending_start = pending_start.clone();
@@ -357,6 +290,76 @@ pub fn Player(
             }
         }))
     };
+
+    {
+        let audio = audio.clone();
+        let active_id = active_id.clone();
+        let preloaded_id = preloaded_id.clone();
+        let unlocked = audio_unlocked.clone();
+        let priming = audio_priming.clone();
+        let play_now = play_now.clone();
+        if let Some(doc) = web_sys::window().and_then(|w| w.document()) {
+            let cb = Rc::new(Closure::<dyn FnMut()>::new(move || {
+                if unlocked.get() || priming.get() || preloaded_id.borrow().is_some() {
+                    return;
+                }
+                let Some(a) = audio.borrow().as_ref().cloned() else {
+                    return;
+                };
+                if active_id.get().is_some() {
+                    if a.paused() {
+                        play_now();
+                    }
+                    return;
+                }
+                if !a.paused() {
+                    unlocked.set(true);
+                    return;
+                }
+                priming.set(true);
+                if !a.current_src().ends_with(SILENT_WAV) {
+                    a.set_src(SILENT_WAV);
+                    a.load();
+                }
+                a.set_muted(false);
+                match a.play() {
+                    Ok(p) => {
+                        let active_id = active_id.clone();
+                        let preloaded_id = preloaded_id.clone();
+                        let unlocked = unlocked.clone();
+                        let priming = priming.clone();
+                        wasm_bindgen_futures::spawn_local(async move {
+                            let ok = wasm_bindgen_futures::JsFuture::from(p).await.is_ok();
+                            if ok {
+                                unlocked.set(true);
+                            }
+                            if active_id.get().is_none() && preloaded_id.borrow().is_none() {
+                                let _ = a.pause();
+                            }
+                            priming.set(false);
+                        });
+                    }
+                    Err(_) => priming.set(false),
+                }
+            }));
+            for event in ["pointerdown", "touchstart", "keydown"] {
+                let _ = doc.add_event_listener_with_callback(
+                    event,
+                    Rc::as_ref(&cb).as_ref().unchecked_ref(),
+                );
+            }
+            let cleanup = SendWrapper::new((doc.clone(), cb.clone()));
+            on_cleanup(move || {
+                let (doc_cleanup, cb_cleanup) = &*cleanup;
+                for event in ["pointerdown", "touchstart", "keydown"] {
+                    let _ = doc_cleanup.remove_event_listener_with_callback(
+                        event,
+                        Rc::as_ref(cb_cleanup).as_ref().unchecked_ref(),
+                    );
+                }
+            });
+        }
+    }
 
     {
         let audio = audio.clone();
