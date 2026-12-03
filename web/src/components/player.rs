@@ -20,6 +20,19 @@ pub fn saved_volume() -> f64 {
         .unwrap_or(1.0)
 }
 
+const SILENT_WAV: &str = "/silence.wav";
+
+fn epoch_secs() -> f64 {
+    js_sys::Date::now() / 1000.0
+}
+
+fn pending_target(pending: &RefCell<Option<(f64, f64)>>) -> f64 {
+    pending
+        .borrow()
+        .map(|(base, captured_at)| base + (epoch_secs() - captured_at).max(0.0))
+        .unwrap_or(0.0)
+}
+
 fn youtube_id(url: &str) -> Option<String> {
     if url.contains("youtube.com") {
         web_sys::Url::new(url).ok().and_then(|u| {
@@ -125,9 +138,10 @@ pub fn Player(
 
     let audio = SendWrapper::new(Rc::new(RefCell::new(Option::<HtmlAudioElement>::None)));
     let preloaded_id = SendWrapper::new(Rc::new(RefCell::new(Option::<i64>::None)));
-    let pending_start = SendWrapper::new(Rc::new(RefCell::new(0.0_f64)));
-    let applied_initial = SendWrapper::new(Rc::new(RefCell::new(false)));
+    let pending_start = SendWrapper::new(Rc::new(RefCell::new(Option::<(f64, f64)>::None)));
     let active_id = SendWrapper::new(Rc::new(Cell::new(Option::<i64>::None)));
+    let audio_unlocked = SendWrapper::new(Rc::new(Cell::new(false)));
+    let audio_priming = SendWrapper::new(Rc::new(Cell::new(false)));
 
     {
         let release = install_wake_lock();
@@ -203,20 +217,93 @@ pub fn Player(
                             .add_event_listener_with_callback("error", cb.as_ref().unchecked_ref());
                         cb.forget();
                     }
+                    a.set_preload("auto");
+                    a.set_src(SILENT_WAV);
+                    a.load();
                     *audio.borrow_mut() = Some(a);
                 }
             }
         }
     }
 
+    {
+        let audio = audio.clone();
+        let active_id = active_id.clone();
+        let preloaded_id = preloaded_id.clone();
+        let unlocked = audio_unlocked.clone();
+        let priming = audio_priming.clone();
+        if let Some(doc) = web_sys::window().and_then(|w| w.document()) {
+            let cb = Rc::new(Closure::<dyn FnMut()>::new(move || {
+                if unlocked.get()
+                    || priming.get()
+                    || active_id.get().is_some()
+                    || preloaded_id.borrow().is_some()
+                {
+                    return;
+                }
+                let Some(a) = audio.borrow().as_ref().cloned() else {
+                    return;
+                };
+                if !a.paused() {
+                    unlocked.set(true);
+                    return;
+                }
+                priming.set(true);
+                if !a.current_src().ends_with(SILENT_WAV) {
+                    a.set_src(SILENT_WAV);
+                    a.load();
+                }
+                a.set_muted(false);
+                match a.play() {
+                    Ok(p) => {
+                        let active_id = active_id.clone();
+                        let preloaded_id = preloaded_id.clone();
+                        let unlocked = unlocked.clone();
+                        let priming = priming.clone();
+                        wasm_bindgen_futures::spawn_local(async move {
+                            let ok = wasm_bindgen_futures::JsFuture::from(p).await.is_ok();
+                            if ok {
+                                unlocked.set(true);
+                            }
+                            if active_id.get().is_none() && preloaded_id.borrow().is_none() {
+                                let _ = a.pause();
+                                let _ = a.remove_attribute("src");
+                                a.load();
+                            }
+                            priming.set(false);
+                        });
+                    }
+                    Err(_) => priming.set(false),
+                }
+            }));
+            for event in ["pointerdown", "touchstart", "keydown"] {
+                let _ = doc.add_event_listener_with_callback(
+                    event,
+                    Rc::as_ref(&cb).as_ref().unchecked_ref(),
+                );
+            }
+            let cleanup = SendWrapper::new((doc.clone(), cb.clone()));
+            on_cleanup(move || {
+                let (doc_cleanup, cb_cleanup) = &*cleanup;
+                for event in ["pointerdown", "touchstart", "keydown"] {
+                    let _ = doc_cleanup.remove_event_listener_with_callback(
+                        event,
+                        Rc::as_ref(cb_cleanup).as_ref().unchecked_ref(),
+                    );
+                }
+            });
+        }
+    }
+
     let play_now = {
         let audio = audio.clone();
         let pending_start = pending_start.clone();
+        let audio_unlocked = audio_unlocked.clone();
         SendWrapper::new(Rc::new(move || {
             let Some(a) = audio.borrow().as_ref().cloned() else {
                 return;
             };
-            let start = *pending_start.borrow();
+            let start = pending_target(&pending_start).min(track_duration);
             if start > 0.0 {
                 a.set_current_time(start);
                 current_time.set(start);
@@ -226,23 +313,26 @@ pub fn Player(
             match promise {
                 Ok(p) => {
                     let pending_start = pending_start.clone();
+                    let audio_unlocked = audio_unlocked.clone();
                     let _ = wasm_bindgen_futures::spawn_local(async move {
                         match wasm_bindgen_futures::JsFuture::from(p).await {
                             Ok(_) => {
+                                audio_unlocked.set(true);
                                 is_playing.set(true);
                                 needs_gesture.set(false);
                                 loading.set(false);
-                                let target = *pending_start.borrow();
-                                if target > 0.0 {
+                                if pending_start.borrow().is_some() {
                                     let a2 = a.clone();
                                     let pending_start = pending_start.clone();
                                     gloo_timers::callback::Timeout::new(50, move || {
+                                        let target =
+                                            pending_target(&pending_start).min(track_duration);
                                         let diff = (a2.current_time() - target).abs();
                                         if diff > 0.2 {
                                             a2.set_current_time(target);
                                             current_time.set(target);
                                         }
-                                        *pending_start.borrow_mut() = 0.0;
+                                        *pending_start.borrow_mut() = None;
                                     })
                                     .forget();
                                 }
@@ -273,7 +363,6 @@ pub fn Player(
     {
         let audio = audio.clone();
         let pending_start = pending_start.clone();
-        let applied_initial = applied_initial.clone();
         let preloaded_id = preloaded_id.clone();
         let active_id = active_id.clone();
         let play_now = play_now.clone();
@@ -299,12 +388,8 @@ pub fn Player(
                     countdown.set(0);
                     next_track_at.set(None);
                     next_audio_url.set(None);
-                    if !*applied_initial.borrow() {
-                        *pending_start.borrow_mut() = start_offset.get_untracked();
-                        *applied_initial.borrow_mut() = true;
-                    } else {
-                        *pending_start.borrow_mut() = 0.0;
-                    }
+                    *pending_start.borrow_mut() =
+                        Some((start_offset.get_untracked(), epoch_secs()));
                     if tr.provider == "youtube" {
                         loading.set(false);
                         is_playing.set(true);
@@ -339,6 +424,7 @@ pub fn Player(
                 }
                 None => {
                     active_id.set(None);
+                    *pending_start.borrow_mut() = None;
                     if let Some(a) = audio.borrow().as_ref() {
                         let _ = a.pause();
                     }
@@ -364,6 +450,20 @@ pub fn Player(
                 }
             }
         });
+    }
+
+    {
+        let pending_start = pending_start.clone();
+        let iv = SendWrapper::new(gloo_timers::callback::Interval::new(250, move || {
+            if pending_start.borrow().is_some() && !is_playing.get_untracked() {
+                let t = pending_target(&pending_start).min(track_duration);
+                let _ = current_time.try_set(t);
+                let _ = percent.try_set(
+                    (100.0 / track_duration * (t + 0.25)).min(100.0).round(),
+                );
+            }
+        }));
+        on_cleanup(move || drop(iv));
     }
 
     {

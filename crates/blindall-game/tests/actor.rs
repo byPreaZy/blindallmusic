@@ -116,6 +116,25 @@ async fn start_picks_tracks_and_plays_first() {
     assert_eq!(fx.store.room_playing.lock().unwrap()[&1], true);
 }
 
+#[tokio::test]
+async fn track_start_timestamp_is_stamped_when_broadcast() {
+    let mut fx = spawn_fixture().await;
+    *fx.store.probe_delay_ms.lock().unwrap() = 80;
+    let before = chrono::Utc::now();
+    start(&fx).await;
+
+    let played = next_event(&mut fx.rx, "TrackPlayed").await;
+    let received = chrono::Utc::now();
+    let stamp = chrono::DateTime::parse_from_rfc3339(
+        played["round"]["current_track_started_at"].as_str().unwrap(),
+    )
+    .unwrap()
+    .with_timezone(&chrono::Utc);
+
+    assert!(stamp >= before + chrono::Duration::milliseconds(50));
+    assert!(stamp <= received);
+}
+
 #[tokio::test(start_paused = true)]
 async fn track_end_waits_pause_then_plays_next() {
     let mut fx = spawn_fixture().await;

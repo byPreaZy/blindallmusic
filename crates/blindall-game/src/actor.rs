@@ -426,10 +426,20 @@ impl RoomActor {
             }
 
             self.stalled = false;
+            let started_instant = Instant::now();
+            let started_at = Utc::now();
+            if let Some(round) = self.round.as_mut() {
+                round.current_track_started_at = Some(started_at);
+            }
             self.current_track = Some(track.clone());
             let room_v = self.room_payload().await;
             let payload = events::track_played(self.round.as_ref().unwrap(), &room_v, &track);
             self.broadcast("TrackPlayed", payload).await;
+            if let Some(round_id) = self.round.as_ref().map(|r| r.id) {
+                if let Err(e) = self.store.mark_track_started(round_id, started_at).await {
+                    tracing::warn!(round = round_id, error = %e, "mark_track_started failed");
+                }
+            }
             let (idx, total) = self
                 .round
                 .as_ref()
@@ -449,7 +459,7 @@ impl RoomActor {
             self.broadcast_public_state().await;
 
             self.phase = Phase::Playing {
-                ends_at: Instant::now() + Duration::from_secs(self.room.track_duration as u64),
+                ends_at: started_instant + Duration::from_secs(self.room.track_duration as u64),
             };
             self.arm_timer();
             return;
