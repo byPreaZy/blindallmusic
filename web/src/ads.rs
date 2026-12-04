@@ -153,10 +153,7 @@ pub fn Adsense(
     let pushed = RwSignal::new(false);
 
     let visible = move || {
-        let (disabled, client, _) = ads_state();
-        if client.is_empty() {
-            return false;
-        }
+        let (disabled, _, _) = ads_state();
         let plan_ad_free = auth
             .user
             .get()
@@ -180,8 +177,10 @@ pub fn Adsense(
         if !pushed.get_untracked() {
             pushed.set(true);
             let (_, client, _) = ads_state();
-            ensure_adsense_script(&client);
-            push_adsense_slot();
+            if !client.is_empty() {
+                ensure_adsense_script(&client);
+                push_adsense_slot();
+            }
         }
     });
 
@@ -194,20 +193,22 @@ pub fn Adsense(
             )>
                 <div class="absolute inset-0 z-0 flex flex-col items-center justify-center gap-2 px-4 text-center sm:flex-row sm:gap-3">
                     <span class="text-sm text-white/60">
-                        {t("Ad-free and unlimited with Blind'All Plus")}
+                        {t("Plus: 30-player rooms, daily archive, advanced stats")}
                     </span>
                     <A href="/premium" attr:class="shrink-0 rounded-lg bg-amber-400/90 px-3 py-1.5 text-xs font-bold text-amber-950 transition hover:bg-amber-300">
                         {t("Discover Premium")}
                     </A>
                 </div>
-                <ins class="adsbygoogle relative z-10 bg-slate-800" style="display: block"
-                    attr:data-ad-client=ads_state().1
-                    attr:data-ad-slot=ad_slot.map(str::to_string).or_else(|| {
-                        let slot = ads_state().2;
-                        (!slot.is_empty()).then_some(slot)
-                    })
-                    attr:data-ad-format="auto"
-                    attr:data-full-width-responsive="true"></ins>
+                <Show when=move || !ads_state().1.is_empty()>
+                    <ins class="adsbygoogle relative z-10 bg-slate-800" style="display: block"
+                        attr:data-ad-client=ads_state().1
+                        attr:data-ad-slot=ad_slot.map(str::to_string).or_else(|| {
+                            let slot = ads_state().2;
+                            (!slot.is_empty()).then_some(slot)
+                        })
+                        attr:data-ad-format="auto"
+                        attr:data-full-width-responsive="true"></ins>
+                </Show>
             </div>
         </Show>
     }
