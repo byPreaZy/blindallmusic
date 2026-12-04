@@ -81,10 +81,10 @@ silencieuses, incohérences invité/membre, première partie peu guidée.
 - [x] Règle anti-triche expliquée dans l'onboarding premier round.
 - [x] États vides accueil avec actions concrètes (mini-jeu, création).
 
-### Travaux ultérieurs (non commencés)
+### Travaux ultérieurs
 
-- Accessibilité mobile (labels sous les icônes de room), i18n des pages
-  docs, page 404 multilingue.
+Tous les chantiers de l'audit sont fermés (itérations 1 à 3). Le funnel
+est instrumenté, les mesures diront ce qui mérite la prochaine passe.
 
 ## Journal d'implémentation
 
@@ -184,3 +184,36 @@ place:
 - Dashboard admin: carte "Conversion funnel (30 days)" avec visiteurs
   distincts par étape, regroupés par branche (Play / Account / Revenue /
   Creation) car le funnel n'est pas linéaire, plus les sources UTM.
+
+### 2026-12-04, itération 3: finitions pré-lancement
+
+Les trois derniers chantiers de l'audit sont fermés:
+
+- Accessibilité mobile des actions room: les libellés ne sont plus
+  masqués sous `md`. Les boutons passent en colonne (icône + libellé
+  0,55 rem, tronqué en ellipsis si nécessaire) dans la barre d'actions
+  mobile. Share, TV, Options, Start/Stop, Rankings, Bookmark, Chat
+  restent lisibles.
+- i18n des pages documentation: vérifié complète. Les clés françaises
+  des docs ont leurs traductions en/es dans i18n.rs (y compris les 3
+  clés à guillemets échappés), le français passe par le fallback.
+  Aucun texte français en dur dans les pages ni les composants
+  (scan exhaustif).
+- Page 404: n'est plus un texte français en dur. Clé i18n dans les
+  trois langues, mise en page cohérente avec le reste de l'app et
+  action de sortie "Back to home" (un état d'impasse doit toujours
+  proposer une action).
+
+Vérifications itération 3 (stack Docker local, navigateur):
+
+- 404 `/cette-page-nexiste-pas`: fr "Cette page n'existe pas ou a été
+  déplacée" + bouton retour accueil, en "This page does not exist or
+  has moved." + "Back to home". Vérifié dans les deux langues.
+  Note architecture: la 404 visible ne vient pas du fallback Routes
+  mais de la route catch-all `/:cat` (CategoryLandingPage), corrigée
+  au même endroit que le fallback.
+- Docs `/docs/level` en locale en: contenu intégral en anglais.
+  Vérifié.
+- Actions room sur viewport 616px: chaque bouton affiche icône +
+  libellé (Share, TV mode, Options, Rankings, Bookmark, Chat), pas de
+  débordement. Vérifié visuellement.

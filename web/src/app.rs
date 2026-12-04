@@ -37,8 +37,9 @@ use crate::pages::room_show::RoomPage;
 use crate::pages::rooms::RoomsIndexPage;
 use crate::pages::settings::SettingsPage;
 use crate::pages::teams::{TeamShowPage, TeamsPage};
+use crate::i18n::t;
 use leptos::prelude::*;
-use leptos_router::components::{Route, Router, Routes};
+use leptos_router::components::{Route, Router, Routes, A};
 use leptos_router::hooks::{use_location, use_params_map};
 use leptos_router::location::Location;
 use leptos_router::path;
@@ -190,8 +191,10 @@ fn Shell() -> impl IntoView {
                 }>
                     <Routes fallback=|| {
                         view! {
-                            <div class="mx-auto max-w-md px-4 py-24 text-center text-white/60">
-                                "404 : Page introuvable"
+                            <div class="mx-auto max-w-md px-4 py-24 text-center">
+                                <p class="retro-title retro-title--white text-3xl">"404"</p>
+                                <p class="mt-3 text-white/60">{t("This page does not exist or has moved.")}</p>
+                                <A href="/" attr:class="btn-primary mt-6 inline-block">{t("Back to home")}</A>
                             </div>
                         }
                     }>

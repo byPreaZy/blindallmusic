@@ -1570,7 +1570,7 @@ fn RoomActions(
                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="h-4 w-4 shrink-0">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M7.217 10.907a2.25 2.25 0 100 2.186m0-2.186c.18.324.283.696.283 1.093s-.103.77-.283 1.093m0-2.186l9.566-5.314m-9.566 7.5l9.566 5.314m0 0a2.25 2.25 0 103.935 2.186 2.25 2.25 0 00-3.935-2.186zm0-12.814a2.25 2.25 0 103.933-2.185 2.25 2.25 0 00-3.933 2.185z" />
                     </svg>
-                    <span class="hidden md:inline">{t("Share")}</span>
+                    <span class="room-action-btn__label">{t("Share")}</span>
                 </button>
 
                 <A href=move || format!("/rooms/{}/live", room_id.get())
@@ -1579,7 +1579,7 @@ fn RoomActions(
                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="h-4 w-4 shrink-0">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M6 20.25h12m-7.5-3v3m3-3v3m-10.125-3h17.25c.621 0 1.125-.504 1.125-1.125V4.875c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v14.25c0 .621.504 1.125 1.125 1.125z" />
                     </svg>
-                    <span class="hidden md:inline">{t("TV mode")}</span>
+                    <span class="room-action-btn__label">{t("TV mode")}</span>
                 </A>
 
                 <Show when=move || is_moderator.get()>
@@ -1588,7 +1588,7 @@ fn RoomActions(
                             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="h-4 w-4 shrink-0">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M6 13.5V3.75m0 9.75a1.5 1.5 0 010 3m0-3a1.5 1.5 0 000 3m0 3.75V16.5m12-3V3.75m0 9.75a1.5 1.5 0 010 3m0-3a1.5 1.5 0 000 3m0 3.75V16.5m-6-9V3.75m0 3.75a1.5 1.5 0 010 3m0-3a1.5 1.5 0 000 3m0 9.75V10.5" />
                             </svg>
-                            <span class="hidden md:inline">{t("Options")}</span>
+                            <span class="room-action-btn__label">{t("Options")}</span>
                         </button>
                         <Show when=move || !room.get().is_autostart>
                             <Show when=move || room.get().is_playing fallback=move || view! {
@@ -1596,14 +1596,14 @@ fn RoomActions(
                                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="h-4 w-4 shrink-0">
                                         <path fill-rule="evenodd" d="M4.5 5.653c0-1.426 1.529-2.33 2.779-1.643l11.54 6.348c1.295.712 1.295 2.573 0 3.285L7.28 19.991c-1.25.687-2.779-.217-2.779-1.643V5.653z" clip-rule="evenodd"/>
                                     </svg>
-                                    <span class="hidden md:inline">{t("Start round")}</span>
+                                    <span class="room-action-btn__label">{t("Start round")}</span>
                                 </button>
                             }>
                                 <button type="button" class="room-action-btn room-action-btn--danger" on:click=stop_round>
                                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="h-4 w-4 shrink-0">
                                         <path fill-rule="evenodd" d="M4.5 7.5a3 3 0 013-3h9a3 3 0 013 3v9a3 3 0 01-3 3h-9a3 3 0 01-3-3v-9z" clip-rule="evenodd"/>
                                     </svg>
-                                    <span class="hidden md:inline">{t("Stop round")}</span>
+                                    <span class="room-action-btn__label">{t("Stop round")}</span>
                                 </button>
                             </Show>
                         </Show>
@@ -1617,7 +1617,7 @@ fn RoomActions(
                         <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="h-4 w-4 shrink-0">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 18L9 11.25l4.306 4.307a11.95 11.95 0 015.814-5.519l2.74-1.22m0 0l-5.94-2.28m5.94 2.28l-2.28 5.941" />
                         </svg>
-                        <span class="hidden md:inline">{t("Rankings")}</span>
+                        <span class="room-action-btn__label">{t("Rankings")}</span>
                     </button>
 
                     <button type="button"
@@ -1640,7 +1640,7 @@ fn RoomActions(
                                 </svg>
                             }.into_any()
                         }}
-                        <span class="hidden md:inline">{t("Bookmark")}</span>
+                        <span class="room-action-btn__label">{t("Bookmark")}</span>
                     </button>
                 </Show>
 
@@ -1657,7 +1657,7 @@ fn RoomActions(
                         <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
                         </svg>
-                        <span class="hidden md:inline">{t("Chat")}</span>
+                        <span class="room-action-btn__label">{t("Chat")}</span>
                     </button>
                 </Show>
             </div>

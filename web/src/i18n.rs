@@ -3435,6 +3435,12 @@ fn es<'a>(key: &'a str) -> &'a str {
         "Invite friends" => "Invitar a amigos",
         "Link copied!" => "¡Enlace copiado!",
         "Play a mini-game meanwhile" => "Juega a un minijuego mientras tanto",
+        "This page does not exist or has moved." => "Esta página no existe o se ha movido.",
+        "Conversion funnel (30 days)" => "Embudo de conversión (30 días)",
+        "Account" => "Cuenta",
+        "Revenue" => "Ingresos",
+        "Creation" => "Creación",
+        "Acquisition sources" => "Fuentes de adquisición",
         k => k,
     }
 }
@@ -4560,6 +4566,12 @@ fn fr<'a>(key: &'a str) -> &'a str {
         "Invite friends" => "Inviter des amis",
         "Link copied!" => "Lien copié !",
         "Play a mini-game meanwhile" => "Jouer à un mini-jeu en attendant",
+        "This page does not exist or has moved." => "Cette page n'existe pas ou a été déplacée.",
+        "Conversion funnel (30 days)" => "Funnel de conversion (30 jours)",
+        "Account" => "Compte",
+        "Revenue" => "Revenus",
+        "Creation" => "Création",
+        "Acquisition sources" => "Sources d'acquisition",
         k => k,
     }
 }
