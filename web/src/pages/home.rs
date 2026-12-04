@@ -748,7 +748,7 @@ fn PlusPitchCard() -> impl IntoView {
                 <p class="game-section-kicker">{t("Go further")}</p>
                 <p class="mt-1 font-bold text-amber-300">"⭐ Blind'All Plus"</p>
                 <p class="text-sm text-white/70">
-                    {t("No ads, daily revive, custom tag, 4.99 €/month.")}
+                    {t("30-player rooms, daily archive, advanced stats, 4.99 €/month.")}
                 </p>
                 <p class="mt-1 text-xs text-white/45">
                     {t("Pro 29 €/month for bars & events: your venue name on the TV screen.")}

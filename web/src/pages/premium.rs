@@ -45,7 +45,7 @@ pub fn PremiumPage() -> impl IntoView {
         <div class="mx-auto max-w-4xl px-4 py-8">
             <h1 class="retro-title retro-title--white mb-2 text-2xl">"⭐ Blind'All Premium"</h1>
             <p class="mb-8 text-white/60">
-                {t("Go further: unlimited rooms and playlists, no ads, daily revive, and venue branding for bars & events.")}
+                {t("Go further: bigger rooms, daily archive, advanced stats, unlimited creation and venue branding for bars & events.")}
             </p>
             {move || {
                 just_subscribed().then(|| {
