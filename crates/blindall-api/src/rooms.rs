@@ -115,10 +115,6 @@ pub async fn show(
         }
     }
 
-    if let Some(u) = &user.0 {
-        let _ = state.presence.grant_participation(id, u.id).await;
-    }
-
     let can_edit = match &user.0 {
         Some(u) => {
             state
@@ -128,6 +124,52 @@ pub async fn show(
         }
         None => false,
     };
+
+    if let Some(u) = &user.0 {
+        // Concurrent player cap keyed by the owner's plan (Kahoot model).
+        // Only NEW participants are gated: reconnecting players and room
+        // staff always pass, so a dropped connection never locks anyone
+        // out. Platform rooms (official SEO slugs and the seeded demo
+        // room, the funnel entry) are exempt.
+        let already = state
+            .presence
+            .has_participation(id, u.id)
+            .await
+            .unwrap_or(false);
+        let slug = row.slug.clone().unwrap_or_else(|| id.to_string());
+        let platform_room = slug == "demo" || crate::official_seo::is_official_slug(&slug);
+        if !can_edit && !already && !platform_room {
+            let owner_admin: bool =
+                sqlx::query_scalar("SELECT is_administrator FROM users WHERE id = $1")
+                    .bind(row.user_id)
+                    .fetch_one(&state.pool)
+                    .await
+                    .unwrap_or(false);
+            let plan = state
+                .subscriptions
+                .active_plan(row.user_id)
+                .await
+                .ok()
+                .flatten();
+            if let Some(cap) = crate::limits::room_player_cap(plan.as_deref(), owner_admin) {
+                let now = chrono::Utc::now().timestamp();
+                let count = state.presence.member_count(id, now).await.unwrap_or(0);
+                if count >= cap {
+                    return Err((
+                        StatusCode::CONFLICT,
+                        Json(json!({
+                            "error": "room_full",
+                            "cap": cap,
+                            "count": count,
+                        })),
+                    )
+                        .into_response());
+                }
+            }
+        }
+        let _ = state.presence.grant_participation(id, u.id).await;
+    }
+
     let is_bookmarked = match &user.0 {
         Some(u) => state.rooms.is_bookmarked(u.id, id).await.unwrap_or(false),
         None => false,

@@ -1110,6 +1110,40 @@ impl MinigameRepo {
         })
     }
 
+    /// Per-day progress rows for the archive browser: (day, score,
+    /// answered_count) for every day the user touched since `since`.
+    /// Days without a row are simply absent, the frontend treats them
+    /// as unplayed.
+    pub async fn daily_archive_progress(
+        &self,
+        user_id: i64,
+        game_type: &str,
+        since: chrono::NaiveDate,
+    ) -> Result<Vec<(chrono::NaiveDate, i64, i64)>, sqlx::Error> {
+        sqlx::query(
+            "SELECT day, score::bigint, jsonb_array_length(answers)::bigint AS n
+             FROM minigame_daily_scores
+             WHERE user_id = $1 AND game_type = $2 AND day >= $3
+             ORDER BY day DESC",
+        )
+        .bind(user_id)
+        .bind(game_type)
+        .bind(since)
+        .fetch_all(&self.pool)
+        .await
+        .map(|rows| {
+            rows.iter()
+                .map(|r| {
+                    (
+                        r.get::<chrono::NaiveDate, _>("day"),
+                        r.get::<i64, _>("score"),
+                        r.get::<i64, _>("n"),
+                    )
+                })
+                .collect()
+        })
+    }
+
     /// Consecutive days (ending today or yesterday) with a completed daily
     /// of this game type, classic date-island streak computation.
     pub async fn daily_streak(

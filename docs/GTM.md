@@ -276,11 +276,28 @@ visible dans le sitemap.
   abonnements. Ne pas perdre de temps à relancer la review.
 - **House ads permanentes** : le slot pub affiche une bannière
   auto-promo Plus pour les comptes gratuits, jamais pour les
-  abonnés. L'argument Plus "zéro pub" reste tangible : le slot
-  existe, les abonnés ne le voient pas. Le code AdSense reste en
-  place mais dormant (activé uniquement si ADSENSE_CLIENT_ID est
-  configuré, ce qui n'arrivera pas) au cas où un domaine dédié
-  changerait la donne un jour.
+  abonnés. Le code AdSense reste en place mais dormant (activé
+  uniquement si ADSENSE_CLIENT_ID est configuré, ce qui n'arrivera
+  pas) au cas où un domaine dédié changerait la donne un jour.
+- **Axes de valeur Plus (actés, implémentés)** : sans pub tierce,
+  le "zéro pub" ne suffit pas à vendre. Trois axes structurels :
+  1. **Capacité des rooms (modèle Kahoot)** : gratuit = 10 joueurs
+     simultanés par room, host Plus = 30, host Pro = illimité. Le
+     join reste gratuit pour tous, c'est l'host qui paie. Les rooms
+     plateforme (démo, officielles) sont exemptes. Effet attendu :
+     les soirées de 15+ déclenchent l'upgrade, un bar ne peut pas
+     rester en gratuit, ce qui renforce la segmentation Pro.
+  2. **Archive daily + réparation de série** : les 30 derniers
+     dailies sont rejouables, et compléter un jour manqué répare
+     la série (la requête de streak compte les jours complets
+     consécutifs, compléter le jour manquant fusionne les runs).
+     Plus fort qu'un freeze passif à la Duolingo : la protection
+     passe par l'activité, pas par le pardon.
+  3. **Stats avancées** : bonnes réponses, temps de réponse moyen,
+     dailies joués, meilleur daily, détail par mini-jeu. Visible
+     sur son propre profil uniquement.
+  Les perks cosmétiques (couronne, tag, réactions) et le revive
+  restent dans le bundle mais ne portent plus la vente.
 - Le prix Pro à 29 € est volontairement sous le seuil "un repas"
   pour un commerce : décision facile pour un gérant de bar.
 

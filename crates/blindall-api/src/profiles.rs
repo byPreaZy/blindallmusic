@@ -309,3 +309,91 @@ pub async fn unlike_track(
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
+
+/// Plus/Pro perk: deep personal stats aggregated from the scoring
+/// tables. Wrong answers in rooms are never persisted, so accuracy is
+/// not computable there and deliberately absent.
+pub async fn advanced_stats(
+    State(state): State<AppState>,
+    CurrentUser(user): CurrentUser,
+) -> Response {
+    if let Some(r) = crate::rooms::require_not_guest(&user) {
+        return r;
+    }
+    let entitled = state
+        .subscriptions
+        .active_plan(user.id)
+        .await
+        .ok()
+        .flatten()
+        .is_some();
+    if !entitled {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({"error": "Advanced stats are a Blind'All Plus perk."})),
+        )
+            .into_response();
+    }
+
+    use sqlx::Row;
+    let rooms = sqlx::query(
+        "SELECT COUNT(DISTINCT round_id)::bigint AS rounds, \
+                COUNT(*)::bigint AS correct, \
+                COALESCE(AVG(time), 0) AS avg_time, \
+                COALESCE(SUM(score), 0)::bigint AS points \
+         FROM scores WHERE user_id = $1",
+    )
+    .bind(user.id)
+    .fetch_one(&state.pool)
+    .await;
+
+    let daily = sqlx::query(
+        "SELECT COUNT(*)::bigint AS days_played, \
+                COALESCE(SUM(score), 0)::bigint AS total_score, \
+                COALESCE(MAX(score), 0)::bigint AS best_score \
+         FROM minigame_daily_scores WHERE user_id = $1",
+    )
+    .bind(user.id)
+    .fetch_one(&state.pool)
+    .await;
+
+    let minigames = sqlx::query(
+        "SELECT game_type::text, COALESCE(SUM(score), 0)::bigint AS points, \
+                COUNT(*)::bigint AS correct \
+         FROM minigame_scores WHERE user_id = $1 GROUP BY game_type",
+    )
+    .bind(user.id)
+    .fetch_all(&state.pool)
+    .await;
+
+    match (rooms, daily, minigames) {
+        (Ok(r), Ok(d), Ok(mg)) => {
+            let per_type: Vec<Value> = mg
+                .iter()
+                .map(|row| {
+                    json!({
+                        "game_type": row.get::<String, _>("game_type"),
+                        "points": row.get::<i64, _>("points"),
+                        "correct": row.get::<i64, _>("correct"),
+                    })
+                })
+                .collect();
+            Json(json!({
+                "rooms": {
+                    "rounds": r.get::<i64, _>("rounds"),
+                    "correct_answers": r.get::<i64, _>("correct"),
+                    "avg_answer_time": r.get::<f64, _>("avg_time"),
+                    "total_points": r.get::<i64, _>("points"),
+                },
+                "daily": {
+                    "days_played": d.get::<i64, _>("days_played"),
+                    "total_score": d.get::<i64, _>("total_score"),
+                    "best_score": d.get::<i64, _>("best_score"),
+                },
+                "minigames": per_type,
+            }))
+            .into_response()
+        }
+        _ => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}

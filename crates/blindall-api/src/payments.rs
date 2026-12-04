@@ -10,7 +10,17 @@ use axum::{
 use serde_json::{Value, json};
 
 /// Plan perks shared by Plus and Pro ("all supporter perks" + these).
-pub const PLUS_PERKS: [&str; 2] = ["ad_free", "daily_revive"];
+/// `daily_archive` unlocks replaying past daily challenges (which is
+/// also the streak repair mechanism: completing a missed day merges
+/// the streak back). `advanced_stats` unlocks the deep stats endpoint.
+/// `room_cap_plus` is informational: the room capacity uplift is keyed
+/// on the plan itself in limits::room_player_cap, not checked per-perk.
+pub const PLUS_PERKS: [&str; 4] = [
+    "ad_free",
+    "daily_revive",
+    "daily_archive",
+    "advanced_stats",
+];
 
 #[derive(Clone)]
 pub struct PaymentsConfig {

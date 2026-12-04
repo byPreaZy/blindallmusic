@@ -293,7 +293,7 @@ pub fn BarsPage() -> impl IntoView {
                     )}
                     {faq_item(
                         t("Combien de joueurs peuvent participer ?"),
-                        t("Le format est pensé pour tout un bar : les joueurs scannent le QR code affiché à l'écran et répondent chacun depuis leur téléphone."),
+                        t("Bars faq players answer"),
                     )}
                     {faq_item(
                         t("Puis-je résilier quand je veux ?"),
