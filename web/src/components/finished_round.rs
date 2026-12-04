@@ -204,6 +204,7 @@ pub fn FinishedRoundModal(
     let countdown_iv = StoredValue::new(None::<SendWrapper<gloo_timers::callback::Interval>>);
     Effect::new(move |_| {
         if show.get() {
+            crate::track::track_simple("round_completed");
             active_tab.set("players");
             countdown.set(room.get_untracked().pause_between_rounds as i64);
             let iv = gloo_timers::callback::Interval::new(1_000, move || {

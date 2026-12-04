@@ -85,9 +85,6 @@ silencieuses, incohérences invité/membre, première partie peu guidée.
 
 - Accessibilité mobile (labels sous les icônes de room), i18n des pages
   docs, page 404 multilingue.
-- Instrumentation funnel: home_viewed, room_card_clicked, guest_created,
-  room_joined, audio_unlocked, first_answer_submitted, round_completed,
-  register_completed, premium_clicked, checkout_completed.
 
 ## Journal d'implémentation
 
@@ -164,3 +161,26 @@ Phase 4 (activation et rétention), tout corrigé:
 - Bouton son: sous-titre "Touchez pour entendre la musique, la partie
   continue" visible. Vérifié.
 - Labels register: les champs ont des noms accessibles. Vérifié.
+
+### 2026-12-04, itération 2: instrumentation funnel
+
+L'instrumentation du funnel (dernier chantier majeur de l'audit) est en
+place:
+
+- Table `funnel_events` (migration 0045): event, visitor_id anonyme
+  persistant, user_id optionnel attaché par le token bearer, session_id
+  par onglet, UTM en première touche, properties JSONB bornées.
+- Endpoint public `POST /api/v1/events`: whitelist stricte des noms
+  d'événements, batch capé à 20, champs tronqués, jamais d'erreur
+  visible côté client (202 systématique).
+- Tracker frontend `web/src/track.rs`: buffer en mémoire, flush toutes
+  les 8 s et au `pagehide`, échecs silencieux (l'analytics ne doit
+  jamais dégrader le produit). UTM capturés en first-touch et joints à
+  chaque événement.
+- Événements câblés: home_viewed, room_card_clicked, guest_created,
+  room_joined, room_join_failed, audio_unlocked, first_answer_submitted,
+  round_completed, register_started, register_completed, premium_clicked,
+  checkout_completed, room_created, first_room_started.
+- Dashboard admin: carte "Conversion funnel (30 days)" avec visiteurs
+  distincts par étape, regroupés par branche (Play / Account / Revenue /
+  Creation) car le funnel n'est pas linéaire, plus les sources UTM.

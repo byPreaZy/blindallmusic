@@ -191,6 +191,7 @@ pub fn SocialButtons() -> impl IntoView {
 pub fn RegisterPage() -> impl IntoView {
     crate::i18n::set_title_key("Register");
     auth_noindex();
+    crate::track::track_simple("register_started");
     let auth = use_auth();
     let name = RwSignal::new(String::new());
     let email = RwSignal::new(String::new());
@@ -219,7 +220,11 @@ pub fn RegisterPage() -> impl IntoView {
                 )
                 .await
             {
-                Ok(()) => navigate(&next.get_value(), Default::default()),
+                Ok(()) => {
+                    crate::track::track_simple("register_completed");
+                    crate::track::flush();
+                    navigate(&next.get_value(), Default::default());
+                }
                 Err(e) => {
                     let mut errs: Vec<String> = e.errors.values().flatten().cloned().collect();
                     if errs.is_empty() {

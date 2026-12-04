@@ -366,6 +366,13 @@ fn migrations() -> sqlx::migrate::Migrator {
             include_str!("../../../migrations/0044_admin_comp_subscriptions.sql").into(),
             false,
         ),
+        sqlx::migrate::Migration::new(
+            45,
+            "funnel_events".into(),
+            sqlx::migrate::MigrationType::Simple,
+            include_str!("../../../migrations/0045_funnel_events.sql").into(),
+            false,
+        ),
     ];
 
     sqlx::migrate::Migrator {

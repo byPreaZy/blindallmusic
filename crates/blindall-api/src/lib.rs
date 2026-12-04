@@ -7,6 +7,7 @@ pub mod avatar;
 pub mod category_content;
 pub mod chat;
 pub mod content;
+pub mod events;
 pub mod payments;
 pub mod faqs;
 pub mod home;
@@ -111,6 +112,7 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/redirect/{provider}", get(oauth::redirect_compat))
         .route("/callback/{provider}", get(oauth::callback_compat))
         .route("/api/v1/home", get(home::index))
+        .route("/api/v1/events", post(events::collect))
         .route("/api/v1/rooms", get(rooms::list).post(rooms::store))
         .route("/api/v1/rooms/mine", get(rooms::mine))
         .route("/api/v1/categories", get(rooms::categories))
