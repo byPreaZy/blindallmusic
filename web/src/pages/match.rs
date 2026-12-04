@@ -524,6 +524,7 @@ pub fn MatchPage() -> impl IntoView {
                                         q=q
                                         game_type=mtype.clone()
                                         disabled=answering.get()
+                                        revealed=Signal::derive(move || feedback.get().is_some())
                                         on_answer=submit/>
                                 }.into_any()
                             }

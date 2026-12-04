@@ -59,6 +59,45 @@ pub fn minigame_icon(ty: &str) -> impl IntoView {
     }
 }
 
+/// Album-cover puzzle image. The cover starts heavily blurred and zoomed,
+/// then progressively becomes readable while the excerpt plays. Answering
+/// reveals it immediately. This keeps the first seconds difficult without
+/// making the puzzle pure luck.
+#[component]
+pub fn ProgressiveCover(
+    #[prop(into)] src: String,
+    #[prop(into)] revealed: Signal<bool>,
+) -> impl IntoView {
+    let elapsed = RwSignal::new(0.0_f64);
+    let timer = send_wrapper::SendWrapper::new(gloo_timers::callback::Interval::new(
+        500,
+        move || {
+            elapsed.update(|v| {
+                if *v < 18.0 {
+                    *v += 0.5;
+                }
+            });
+        },
+    ));
+    on_cleanup(move || drop(timer));
+
+    let style = move || {
+        if revealed.get() {
+            return "filter: blur(0px); transform: scale(1);".to_string();
+        }
+        let progress = (elapsed.get() / 18.0).min(1.0);
+        let blur = 9.0 * (1.0 - progress);
+        let scale = 1.65 - (0.60 * progress);
+        format!("filter: blur({blur:.1}px); transform: scale({scale:.2});")
+    };
+
+    view! {
+        <div class="overflow-hidden rounded-xl">
+            <img src=src class="h-32 w-32 rounded-xl object-cover shadow-lg transition-all duration-700" style=style alt=""/>
+        </div>
+    }
+}
+
 /// Audio player for minigame questions (duels, daily, party, live matches).
 /// Two behaviors the bare `<audio autoplay>` lacked:
 ///  - volume persists across questions/games via the shared `volume`

@@ -2052,6 +2052,7 @@ fn PartyPanel(
                                     q=q
                                     game_type=gtype.clone()
                                     disabled=answering.get()
+                                    revealed=Signal::derive(move || feedback.get().is_some())
                                     on_answer=submit/>
                             }.into_any()
                         }

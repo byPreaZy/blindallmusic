@@ -49,6 +49,7 @@ pub fn QuestionView(
     #[prop(into)] on_answer: Callback<String>,
     #[prop(default = false)] disabled: bool,
     #[prop(into, default = String::new())] game_type: String,
+    #[prop(into)] revealed: Signal<bool>,
 ) -> impl IntoView {
     let input = RwSignal::new(String::new());
     let choices: Vec<String> = q["choices"]
@@ -59,8 +60,8 @@ pub fn QuestionView(
                 .collect()
         })
         .unwrap_or_default();
-    // Cover art only for the album_cover game (and it stays blurred/zoomed -
-    // it IS the puzzle). Elsewhere it can spoil the artist/title printed on it.
+    // Cover art only for the album_cover game. Elsewhere it can spoil the
+    // artist/title printed on it.
     let artwork = (game_type == "album_cover")
         .then(|| q["track"]["artwork_url"].as_str().map(str::to_string))
         .flatten();
@@ -73,9 +74,7 @@ pub fn QuestionView(
         <div class="flex flex-col gap-5">
             <div class="flex flex-col items-center gap-4">
                 {artwork.map(|a| view! {
-                    <div class="overflow-hidden rounded-xl">
-                        <img src=a class="h-32 w-32 rounded-xl object-cover blur-md scale-110 shadow-lg" alt=""/>
-                    </div>
+                    <crate::components::minigame::ProgressiveCover src=a revealed=revealed/>
                 })}
                 {preview.map(|url| view! {
                     <crate::components::minigame::MinigameAudio
@@ -631,6 +630,7 @@ pub fn DuelPlayPage() -> impl IntoView {
                                         <QuestionView q=cur["question"].clone()
                                             game_type=d["game_type"].as_str().unwrap_or("").to_string()
                                             disabled=checking.get()
+                                            revealed=Signal::derive(move || result.get().is_some())
                                             on_answer=submit/>
                                     }.into_any()
                                 }}
@@ -901,6 +901,7 @@ pub fn DailyPage() -> impl IntoView {
                                         <QuestionView q=cur["question"].clone()
                                             game_type=daily_type.get().to_string()
                                             disabled=checking.get()
+                                            revealed=Signal::derive(move || result.get().is_some())
                                             on_answer=submit/>
                                     }.into_any()
                                 }}
