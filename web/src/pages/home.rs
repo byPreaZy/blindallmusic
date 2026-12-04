@@ -362,6 +362,7 @@ fn RoomCard(room: HomeRoom) -> impl IntoView {
         }
     );
     let is_public = room.is_public;
+    let slug_for_track = room.slug.clone();
     let is_autostart = room.is_autostart;
     let tracks_by_round = room.tracks_by_round;
     let tracks_count = room.tracks_count;
@@ -433,7 +434,8 @@ fn RoomCard(room: HomeRoom) -> impl IntoView {
     });
 
     view! {
-        <article class="group flex h-full w-full flex-col" node_ref=card_ref>
+        <article class="group flex h-full w-full flex-col" node_ref=card_ref
+            on:click=move |_| crate::track::track("room_card_clicked", serde_json::json!({"room": slug_for_track.clone()}))>
             <div class="game-card flex h-full flex-col"
                  class:game-card--live=move || playing.get() && !with_players.get()
                  class:game-card--hot=move || with_players.get()>
@@ -817,6 +819,7 @@ fn HomeSidebar(
 pub fn HomePage() -> impl IntoView {
     crate::i18n::set_title_key("Multiplayer music quizzes");
     crate::seo::apply_page("/", t("Home meta description"));
+    crate::track::track_simple("home_viewed");
     let auth = expect_context::<Auth>();
 
     let query = use_query_map();

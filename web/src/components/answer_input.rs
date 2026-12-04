@@ -307,6 +307,9 @@ pub fn AnswerInput(
                 answer_sounds.get_untracked(),
                 volume.get_untracked(),
             );
+            // Funnel step: fired on every answer but the dashboard counts
+            // DISTINCT visitors, so only the first one matters.
+            crate::track::track_simple("first_answer_submitted");
             process_queue();
             if let Some(el) = input_ref.get() {
                 let _ = el.focus();

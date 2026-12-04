@@ -192,6 +192,90 @@ fn Stat(label_key: &'static str, value: String) -> impl IntoView {
     }
 }
 
+/// Product funnel: distinct visitors per step over the sliding window,
+/// widths relative to the funnel entry (home_viewed). Steps are grouped
+/// by branch because the funnel is not linear: playing, registering and
+/// creating a room are parallel paths, a single ordered list would
+/// invent drop-offs that do not exist.
+fn funnel_view(d: &Value) -> AnyView {
+    let steps = &d["funnel"]["steps"];
+    if steps.is_null() {
+        return view! { <p class="text-sm text-white/50">{t("No data yet.")}</p> }.into_any();
+    }
+    let count = |key: &str| steps[key].as_i64().unwrap_or(0);
+    let entry = count("home_viewed").max(1) as f64;
+
+    let groups: Vec<(&str, Vec<(&str, i64)>)> = vec![
+        ("Play", vec![
+            ("home_viewed", count("home_viewed")),
+            ("room_card_clicked", count("room_card_clicked")),
+            ("guest_created", count("guest_created")),
+            ("room_joined", count("room_joined")),
+            ("audio_unlocked", count("audio_unlocked")),
+            ("first_answer_submitted", count("first_answer_submitted")),
+            ("round_completed", count("round_completed")),
+        ]),
+        ("Account", vec![
+            ("register_started", count("register_started")),
+            ("register_completed", count("register_completed")),
+        ]),
+        ("Revenue", vec![
+            ("premium_clicked", count("premium_clicked")),
+            ("checkout_completed", count("checkout_completed")),
+        ]),
+        ("Creation", vec![
+            ("room_created", count("room_created")),
+            ("first_room_started", count("first_room_started")),
+        ]),
+    ];
+
+    let sources = d["funnel"]["sources"].as_array().cloned().unwrap_or_default();
+
+    view! {
+        <div class="grid gap-5 md:grid-cols-2">
+            {groups.into_iter().map(|(group, rows)| view! {
+                <div>
+                    <h3 class="mb-2 text-xs font-bold uppercase tracking-wider text-white/40">{t(group)}</h3>
+                    <div class="space-y-1.5">
+                        {rows.into_iter().map(|(key, n)| {
+                            let pct = (n as f64 / entry * 100.0).min(100.0);
+                            view! {
+                                <div>
+                                    <div class="flex items-baseline justify-between text-xs">
+                                        <span class="text-white/70">{key}</span>
+                                        <span class="font-mono text-white/90">
+                                            {n}" "<span class="text-white/40">{format!("({pct:.0}%)")}</span>
+                                        </span>
+                                    </div>
+                                    <div class="mt-0.5 h-1.5 overflow-hidden rounded-full bg-white/5">
+                                        <div class="h-full rounded-full bg-brand-accent/70" style=format!("width:{pct}%")/>
+                                    </div>
+                                </div>
+                            }
+                        }).collect_view()}
+                    </div>
+                </div>
+            }).collect_view()}
+        </div>
+        {(!sources.is_empty()).then(|| view! {
+            <div class="mt-5 border-t border-white/10 pt-4">
+                <h3 class="mb-2 text-xs font-bold uppercase tracking-wider text-white/40">{t("Acquisition sources")}</h3>
+                <div class="flex flex-wrap gap-2">
+                    {sources.iter().map(|s| {
+                        let src = s["source"].as_str().unwrap_or("?").to_string();
+                        let n = s["visitors"].as_i64().unwrap_or(0);
+                        view! {
+                            <span class="rounded-full bg-white/5 px-3 py-1 text-xs text-white/70">
+                                {src}": "<span class="font-mono font-bold text-white">{n}</span>
+                            </span>
+                        }
+                    }).collect_view()}
+                </div>
+            </div>
+        })}
+    }.into_any()
+}
+
 fn top_rooms_table(m: &Value) -> AnyView {
     let rooms = m["top_rooms_30d"].as_array().cloned().unwrap_or_default();
     if rooms.is_empty() {
@@ -429,6 +513,10 @@ fn MetricsGrid(data: RwSignal<Value>) -> impl IntoView {
                             <Stat label_key="Messages" value=mv(m, "activity", "messages_total")/>
                             <Stat label_key="Minigame plays" value=mv(m, "minigames", "plays_total")/>
                         </div>
+                    </div>
+                    <div class="card p-5 md:col-span-2 xl:col-span-3">
+                        <h2 class="mb-3 font-bold text-white">{t("Conversion funnel (30 days)")}</h2>
+                        {funnel_view(&d)}
                     </div>
                     <div class="card p-5 md:col-span-2 xl:col-span-3">
                         <h2 class="mb-3 font-bold text-white">{t("Top rooms (30 days)")}</h2>

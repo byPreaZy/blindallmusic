@@ -511,7 +511,10 @@ pub fn RoomPage() -> impl IntoView {
                     let guest =
                         || api::post_empty::<crate::types::AuthResponse>("/api/v1/auth/guest");
                     match guest().await {
-                        Ok(resp) => auth.complete_oauth(resp),
+                        Ok(resp) => {
+                            crate::track::track_simple("guest_created");
+                            auth.complete_oauth(resp);
+                        }
                         Err(e) if e.status == 429 => {
                             let wait = e.body["retry_after"].as_u64().unwrap_or(20).min(60);
                             gloo_timers::future::TimeoutFuture::new(wait as u32 * 1_000).await;
@@ -561,6 +564,7 @@ pub fn RoomPage() -> impl IntoView {
             }
             let Some(data) = data else {
                 if !round_id.is_disposed() {
+                    crate::track::track_simple("room_join_failed");
                     join_error.set(true);
                 }
                 return;
@@ -568,6 +572,7 @@ pub fn RoomPage() -> impl IntoView {
             if round_id.is_disposed() {
                 return;
             }
+            crate::track::track_simple("room_joined");
             join_error.set(false);
             round.set(data.round);
             start_offset.set(data.start_time);
@@ -1516,7 +1521,10 @@ fn RoomActions(
         let rid = room_id.get_untracked();
         leptos::task::spawn_local(async move {
             match api::post_empty::<Value>(&format!("/api/v1/rooms/{rid}/start")).await {
-                Ok(_) => ctrl_error.set(None),
+                Ok(_) => {
+                    crate::track::track_simple("first_room_started");
+                    ctrl_error.set(None);
+                }
                 Err(e) => ctrl_error.set(Some(e.message)),
             }
         });

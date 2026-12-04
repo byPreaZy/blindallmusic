@@ -125,6 +125,8 @@ pub fn RoomCreatePage() -> impl IntoView {
                         )
                         .await;
                     }
+                    crate::track::track_simple("room_created");
+                    crate::track::flush();
                     navigate(&format!("/rooms/{slug}"), Default::default());
                 }
                 Err(e) => {

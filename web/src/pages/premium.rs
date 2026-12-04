@@ -24,6 +24,15 @@ pub fn PremiumPage() -> impl IntoView {
             Some("plus") | Some("pro")
         )
     };
+    // Return from a successful Stripe checkout: the last funnel step.
+    // Fire-and-forget here, the webhook is the source of truth for the
+    // subscription itself.
+    if just_subscribed() {
+        crate::track::track(
+            "checkout_completed",
+            serde_json::json!({"plan": query.get().get("subscribed").unwrap_or_default()}),
+        );
+    }
 
     leptos::task::spawn_local(async move {
         if let Ok(v) = api::get::<Value>("/api/v1/billing/status").await {
@@ -111,7 +120,11 @@ pub fn PremiumPage() -> impl IntoView {
                         view! {
                             <a href=href class="btn-primary !px-5 !py-2 whitespace-nowrap"
                                 target=external.then_some("_blank")
-                                rel=external.then_some("noopener")>
+                                rel=external.then_some("noopener")
+                                on:click=move |_| {
+                                    crate::track::track("premium_clicked", serde_json::json!({"external": external}));
+                                    crate::track::flush();
+                                }>
                                 {t(cta)}
                             </a>
                         }

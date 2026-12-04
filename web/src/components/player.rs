@@ -660,6 +660,7 @@ pub fn Player(
                 view! {
                 <button type="button" on:click=move |_| {
                     needs_gesture.set(false);
+                    crate::track::track_simple("audio_unlocked");
                     play_now();
                 }
                     class="fixed inset-x-4 bottom-24 z-[70] mx-auto flex max-w-md flex-col items-center justify-center gap-1 rounded-xl border border-brand-accent/70 bg-brand-accent px-5 py-4 text-base font-bold text-white shadow-2xl shadow-brand-accent/30 md:bottom-6">

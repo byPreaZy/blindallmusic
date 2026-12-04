@@ -689,10 +689,12 @@ pub async fn dashboard(State(state): State<AppState>, CurrentUser(user): Current
         .and_then(|o| String::from_utf8(o.stdout).ok())
         .unwrap_or_else(|| "Unable to retrieve disk space information".to_string());
     let metrics = state.admin.metrics().await.unwrap_or(Value::Null);
+    let funnel = crate::events::funnel_stats(&state.pool, 30).await;
     Json(json!({
         "diskSpace": disk,
         "cacheDriver": "redis",
         "metrics": metrics,
+        "funnel": funnel,
     }))
     .into_response()
 }
