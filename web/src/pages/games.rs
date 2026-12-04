@@ -502,15 +502,10 @@ pub fn GamePlayPage() -> impl IntoView {
                             view! {
                                 <div class="flex flex-col items-center gap-4">
                                     {(game() == "album_cover").then(|| {
-                                        // PHP parity: cover is the puzzle, blurred or
-                                        // zoomed until the answer, never readable.
-                                        let cls = match index.get() % 3 {
-                                            0 => "h-32 w-32 rounded-xl object-cover shadow-lg blur-md scale-110",
-                                            1 => "h-32 w-32 rounded-xl object-cover shadow-lg scale-[2.2]",
-                                            _ => "h-32 w-32 rounded-xl object-cover shadow-lg blur-md scale-[2.2]",
-                                        };
                                         q.artwork_url.clone().map(|a| view! {
-                                            <div class="overflow-hidden rounded-xl"><img src=a class=cls alt=""/></div>
+                                            <crate::components::minigame::ProgressiveCover
+                                                src=a
+                                                revealed=Signal::derive(move || result.get().is_some())/>
                                         })
                                     })}
                                     {q.preview_url.clone().map(|url| view! {
