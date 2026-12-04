@@ -657,10 +657,56 @@ pub async fn duel_answer(
 
 // ---- daily -------------------------------------------------------------------
 
+/// How far back Plus/Pro members can replay daily challenges. Replaying
+/// a missed day is also the streak repair mechanism: the streak query
+/// counts fully-answered consecutive days, so completing the missed one
+/// merges the runs back together.
+pub const ARCHIVE_DAYS: i64 = 30;
+
+/// Resolve the day a daily request targets. `None` or today's date is
+/// the open path; any other past date within ARCHIVE_DAYS requires an
+/// active plan. Future dates and dates beyond the window are rejected.
+async fn resolve_daily_date(
+    state: &AppState,
+    user_id: i64,
+    date: Option<&str>,
+    today: chrono::NaiveDate,
+) -> Result<chrono::NaiveDate, Response> {
+    let Some(raw) = date.filter(|d| !d.is_empty()) else {
+        return Ok(today);
+    };
+    let parsed = chrono::NaiveDate::parse_from_str(raw, "%Y-%m-%d")
+        .map_err(|_| duel_err(StatusCode::UNPROCESSABLE_ENTITY, "Invalid date."))?;
+    if parsed == today {
+        return Ok(today);
+    }
+    if parsed > today || (today - parsed).num_days() > ARCHIVE_DAYS {
+        return Err(duel_err(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Date outside the archive window.",
+        ));
+    }
+    let entitled = state
+        .subscriptions
+        .active_plan(user_id)
+        .await
+        .ok()
+        .flatten()
+        .is_some();
+    if !entitled {
+        return Err(duel_err(
+            StatusCode::FORBIDDEN,
+            "Replaying past dailies is a Blind'All Plus perk.",
+        ));
+    }
+    Ok(parsed)
+}
+
 #[derive(Deserialize)]
 pub struct DailyQuery {
     #[serde(rename = "type")]
     game_type: Option<String>,
+    date: Option<String>,
 }
 
 pub async fn daily_show(
@@ -679,9 +725,13 @@ pub async fn daily_show(
         return duel_err(StatusCode::UNPROCESSABLE_ENTITY, "Invalid game type.");
     }
     let today = chrono::Utc::now().date_naive();
+    let day = match resolve_daily_date(&state, user.id, q.date.as_deref(), today).await {
+        Ok(d) => d,
+        Err(r) => return r,
+    };
     let mut questions = match state
         .minigames
-        .daily_questions(today, &game_type, DAILY_QUESTIONS_CONST)
+        .daily_questions(day, &game_type, DAILY_QUESTIONS_CONST)
         .await
     {
         Ok(q) => q,
@@ -695,7 +745,7 @@ pub async fn daily_show(
     state.minigames.refresh_question_media(&mut questions).await;
     let (score, answered, my_answers) = state
         .minigames
-        .daily_progress(user.id, today, &game_type)
+        .daily_progress(user.id, day, &game_type)
         .await
         .ok()
         .flatten()
@@ -709,11 +759,11 @@ pub async fn daily_show(
         .unwrap_or(0);
     let leaderboard = state
         .minigames
-        .daily_leaderboard(today, &game_type, 20)
+        .daily_leaderboard(day, &game_type, 20)
         .await
         .unwrap_or_default();
     Json(json!({
-        "date": today.to_string(),
+        "date": day.to_string(),
         "game_type": game_type,
         "total": questions.len(),
         "score": score,
@@ -726,6 +776,81 @@ pub async fn daily_show(
     .into_response()
 }
 
+/// Plus/Pro perk: per-day completion state for the archive browser,
+/// covering the past ARCHIVE_DAYS days. `total` comes from the stored
+/// set when it exists, else defaults to the nominal size.
+pub async fn daily_archive_list(
+    State(state): State<AppState>,
+    CurrentUser(user): CurrentUser,
+    axum::extract::Query(q): axum::extract::Query<DailyQuery>,
+) -> Response {
+    if let Some(r) = crate::rooms::require_not_guest(&user) {
+        return r;
+    }
+    let entitled = state
+        .subscriptions
+        .active_plan(user.id)
+        .await
+        .ok()
+        .flatten()
+        .is_some();
+    if !entitled {
+        return duel_err(
+            StatusCode::FORBIDDEN,
+            "The daily archive is a Blind'All Plus perk.",
+        );
+    }
+    let game_type = q
+        .game_type
+        .unwrap_or_else(|| TYPE_QUIZ.to_string())
+        .replace('-', "_");
+    if !VALID_TYPES.contains(&game_type.as_str()) {
+        return duel_err(StatusCode::UNPROCESSABLE_ENTITY, "Invalid game type.");
+    }
+    let today = chrono::Utc::now().date_naive();
+    let since = today - chrono::Duration::days(ARCHIVE_DAYS);
+    let progress = state
+        .minigames
+        .daily_archive_progress(user.id, &game_type, since)
+        .await
+        .unwrap_or_default();
+    let totals: HashMap<String, i64> = sqlx::query(
+        "SELECT day, jsonb_array_length(questions)::bigint AS n \
+         FROM minigame_daily WHERE day >= $1 AND game_type = $2",
+    )
+    .bind(since)
+    .bind(&game_type)
+    .fetch_all(&state.pool)
+    .await
+    .unwrap_or_default()
+    .iter()
+    .map(|r| {
+        use sqlx::Row;
+        (
+            r.get::<chrono::NaiveDate, _>("day").to_string(),
+            r.get::<i64, _>("n"),
+        )
+    })
+    .collect();
+    let days: Vec<Value> = progress
+        .iter()
+        .map(|(d, score, n)| {
+            json!({
+                "date": d.to_string(),
+                "score": score,
+                "answered": n,
+                "total": totals.get(&d.to_string()).copied().unwrap_or(DAILY_QUESTIONS_CONST as i64),
+            })
+        })
+        .collect();
+    Json(json!({
+        "days": days,
+        "window": ARCHIVE_DAYS,
+        "today": today.to_string(),
+    }))
+    .into_response()
+}
+
 const DAILY_QUESTIONS_CONST: usize = 10;
 
 #[derive(Deserialize)]
@@ -733,6 +858,7 @@ pub struct DailyAnswerBody {
     game_type: String,
     idx: usize,
     value: String,
+    date: Option<String>,
 }
 
 pub async fn daily_answer(
@@ -748,9 +874,13 @@ pub async fn daily_answer(
         return duel_err(StatusCode::UNPROCESSABLE_ENTITY, "Invalid game type.");
     }
     let today = chrono::Utc::now().date_naive();
+    let day = match resolve_daily_date(&state, user.id, body.date.as_deref(), today).await {
+        Ok(d) => d,
+        Err(r) => return r,
+    };
     let questions = match state
         .minigames
-        .daily_questions(today, &game_type, DAILY_QUESTIONS_CONST)
+        .daily_questions(day, &game_type, DAILY_QUESTIONS_CONST)
         .await
     {
         Ok(q) => q,
@@ -767,7 +897,7 @@ pub async fn daily_answer(
         .minigames
         .daily_record(
             user.id,
-            today,
+            day,
             &game_type,
             body.idx as i64,
             correct,
@@ -783,7 +913,7 @@ pub async fn daily_answer(
                         user.id,
                         &game_type,
                         POINTS_CORRECT,
-                        json!({"daily": today.to_string()}),
+                        json!({"daily": day.to_string()}),
                     )
                     .await;
                 state
@@ -834,9 +964,13 @@ pub async fn daily_revive(
         return duel_err(StatusCode::UNPROCESSABLE_ENTITY, "Invalid game type.");
     }
     let today = chrono::Utc::now().date_naive();
+    let day = match resolve_daily_date(&state, user.id, body.date.as_deref(), today).await {
+        Ok(d) => d,
+        Err(r) => return r,
+    };
     let (_, _, my_answers) = state
         .minigames
-        .daily_progress(user.id, today, &game_type)
+        .daily_progress(user.id, day, &game_type)
         .await
         .ok()
         .flatten()
@@ -868,7 +1002,7 @@ pub async fn daily_revive(
     }
     let questions = match state
         .minigames
-        .daily_questions(today, &game_type, DAILY_QUESTIONS_CONST)
+        .daily_questions(day, &game_type, DAILY_QUESTIONS_CONST)
         .await
     {
         Ok(q) => q,
@@ -885,7 +1019,7 @@ pub async fn daily_revive(
         .minigames
         .daily_revive(
             user.id,
-            today,
+            day,
             &game_type,
             body.idx as i64,
             correct,
@@ -901,7 +1035,7 @@ pub async fn daily_revive(
                         user.id,
                         &game_type,
                         POINTS_CORRECT,
-                        json!({"daily": today.to_string(), "revive": true}),
+                        json!({"daily": day.to_string(), "revive": true}),
                     )
                     .await;
                 state

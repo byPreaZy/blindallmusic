@@ -1,7 +1,7 @@
 use crate::api;
 use crate::auth::use_auth;
 use crate::components::minigame::game_name;
-use crate::i18n::t;
+use crate::i18n::{t, tr};
 use leptos::prelude::*;
 use leptos_router::components::A;
 use leptos_router::hooks::{use_params_map, use_query_map};
@@ -644,6 +644,23 @@ pub fn DuelPlayPage() -> impl IntoView {
     }
 }
 
+/// UTC date string n days before now, matching the server's day
+/// boundary (daily sets are keyed on Utc::now().date_naive()).
+fn last_utc_dates(n: u32) -> Vec<String> {
+    let now = js_sys::Date::now();
+    (1..=n)
+        .map(|i| {
+            let t = now - f64::from(i) * 86_400_000.0;
+            let d = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(t));
+            d.to_iso_string().as_string().unwrap_or_default()[..10].to_string()
+        })
+        .collect()
+}
+
+fn days_today() -> String {
+    js_sys::Date::new_0().to_iso_string().as_string().unwrap_or_default()[..10].to_string()
+}
+
 // ---- daily challenge ------------------------------------------------------------
 
 #[component]
@@ -665,17 +682,27 @@ pub fn DailyPage() -> impl IntoView {
     // Plus perk: re-answer one wrong daily question. Once armed, the next
     // submit goes to /revive instead of /answer.
     let revive_armed = RwSignal::new(false);
+    // Archive (Plus): the past day currently replayed, None means today.
+    let archive_date = RwSignal::new(Option::<String>::None);
+    let archive_days = RwSignal::new(Vec::<Value>::new());
     let can_revive = move || {
         auth.user
             .get()
             .map(|u| u.donor_perks.iter().any(|p| p == "daily_revive"))
             .unwrap_or(false)
     };
+    let can_archive = move || {
+        auth.user
+            .get()
+            .map(|u| u.donor_perks.iter().any(|p| p == "daily_archive"))
+            .unwrap_or(false)
+    };
 
-    let load = move |ty: &'static str| {
+    let fetch_day = move |ty: &'static str, date: Option<String>| {
         daily_type.set(ty);
         loading.set(true);
         data.set(None);
+        error.set(None);
         result.set(None);
         wrong.set(false);
         idx.set(0);
@@ -683,7 +710,11 @@ pub fn DailyPage() -> impl IntoView {
         total.set(0);
         marks.set(vec![]);
         leptos::task::spawn_local(async move {
-            match api::get::<Value>(&format!("/api/v1/daily-challenge?type={ty}")).await {
+            let mut url = format!("/api/v1/daily-challenge?type={ty}");
+            if let Some(d) = &date {
+                url.push_str(&format!("&date={d}"));
+            }
+            match api::get::<Value>(&url).await {
                 Ok(v) => {
                     idx.set(v["answered"].as_i64().unwrap_or(0) as usize);
                     score.set(v["score"].as_i64().unwrap_or(0));
@@ -695,6 +726,28 @@ pub fn DailyPage() -> impl IntoView {
             }
             loading.set(false);
         });
+    };
+    let load_archive = move || {
+        if !can_archive() {
+            return;
+        }
+        leptos::task::spawn_local(async move {
+            let ty = daily_type.get_untracked();
+            if let Ok(v) =
+                api::get::<Value>(&format!("/api/v1/daily-challenge/archive?type={ty}")).await
+            {
+                archive_days.set(v["days"].as_array().cloned().unwrap_or_default());
+            }
+        });
+    };
+    let load = move |ty: &'static str| {
+        archive_date.set(None);
+        fetch_day(ty, None);
+        load_archive();
+    };
+    let open_archive_day = move |date: String| {
+        archive_date.set(Some(date.clone()));
+        fetch_day(daily_type.get_untracked(), Some(date));
     };
     crate::auth::on_member(auth, move || load("quiz"));
 
@@ -708,7 +761,10 @@ pub fn DailyPage() -> impl IntoView {
         revive_armed.set(false);
         checking.set(true);
         leptos::task::spawn_local(async move {
-            let body = json!({"game_type": gt, "idx": i, "value": value});
+            let mut body = json!({"game_type": gt, "idx": i, "value": value});
+            if let Some(d) = archive_date.get_untracked() {
+                body["date"] = json!(d);
+            }
             let url = if revived {
                 "/api/v1/daily-challenge/revive"
             } else {
@@ -774,6 +830,80 @@ pub fn DailyPage() -> impl IntoView {
                     }
                 }).collect::<Vec<_>>()}
             </div>
+            {move || if let Some(day) = archive_date.get() {
+                view! {
+                    <div class="mb-5 flex items-center justify-between rounded-xl border border-purple-500/30 bg-purple-500/10 px-4 py-2.5">
+                        <p class="text-sm text-purple-200">
+                            {tr("Archive replaying", &[("date", day.clone())])}
+                        </p>
+                        <button type="button"
+                            class="text-xs font-semibold text-purple-300 underline hover:text-white"
+                            on:click=move |_| load(daily_type.get_untracked())>
+                            {t("Back to today")}
+                        </button>
+                    </div>
+                }.into_any()
+            } else if can_archive() {
+                // The strip renders even with zero history: unplayed days
+                // are the point, their sets generate on first open.
+                let days = archive_days.get();
+                let today = days_today();
+                let strip = last_utc_dates(30).into_iter().map(|date| {
+                    let row = days.iter().find(|r| r["date"].as_str() == Some(&date));
+                    let answered = row.map(|r| r["answered"].as_i64().unwrap_or(0)).unwrap_or(0);
+                    let total = row.map(|r| r["total"].as_i64().unwrap_or(10)).unwrap_or(10);
+                    let is_today = date == today;
+                    let complete = answered >= total && answered > 0;
+                    let partial = answered > 0 && !complete;
+                    let label = date[8..10].trim_start_matches('0').to_string();
+                    view! {
+                        <button type="button"
+                            title=date.clone()
+                            class=move || {
+                                let base = "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border text-xs font-bold transition";
+                                if is_today {
+                                    format!("{base} border-amber-400/60 bg-amber-500/20 text-amber-300")
+                                } else if complete {
+                                    format!("{base} border-teal-500/40 bg-teal-500/15 text-teal-300 hover:border-teal-400")
+                                } else if partial {
+                                    format!("{base} border-orange-500/40 bg-orange-500/10 text-orange-300 hover:border-orange-400")
+                                } else {
+                                    format!("{base} border-white/10 text-white/30 hover:border-white/30 hover:text-white/70")
+                                }
+                            }
+                            on:click={
+                                let date = date.clone();
+                                move |_| {
+                                    if date == days_today() {
+                                        load(daily_type.get_untracked());
+                                    } else {
+                                        open_archive_day(date.clone());
+                                    }
+                                }
+                            }>
+                            {label}
+                        </button>
+                    }
+                }).collect::<Vec<_>>();
+                view! {
+                    <div class="mb-5">
+                        <p class="mb-2 text-xs uppercase tracking-wide text-white/40">
+                            {t("Archive strip title")}
+                        </p>
+                        <div class="flex gap-1.5 overflow-x-auto pb-1">
+                            {strip}
+                        </div>
+                        <p class="mt-1.5 text-xs text-white/30">{t("Archive strip hint")}</p>
+                    </div>
+                }.into_any()
+            } else {
+                view! {
+                    <A href="/premium" attr:class="mb-5 flex items-center justify-between rounded-xl border border-dashed border-amber-500/30 bg-amber-500/5 px-4 py-2.5 transition hover:border-amber-400/50">
+                        <p class="text-sm text-amber-200/80">{t("Archive locked teaser")}</p>
+                        <span class="text-xs font-bold text-amber-300">"Plus"</span>
+                    </A>
+                }.into_any()
+            }}
             <Show when=move || loading.get()>
                 <div class="py-24 text-center text-white/50">{t("Loading")}"…"</div>
             </Show>

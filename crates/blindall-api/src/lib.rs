@@ -235,6 +235,10 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/duels/{id}/accept", post(minigames::duel_accept))
         .route("/api/v1/duels/{id}/answer", post(minigames::duel_answer))
         .route("/api/v1/daily-challenge", get(minigames::daily_show))
+        .route(
+            "/api/v1/daily-challenge/archive",
+            get(minigames::daily_archive_list),
+        )
         .route("/api/v1/matchmaking/join", post(matchmaking::join))
         .route("/api/v1/matchmaking/leave", post(matchmaking::leave))
         .route("/api/v1/matchmaking/status", get(matchmaking::status))
@@ -539,6 +543,7 @@ pub fn router(state: AppState) -> Router {
             post(teams::decline_request),
         )
         .route("/api/v1/profile/{user}", get(profiles::show))
+        .route("/api/v1/stats/me", get(profiles::advanced_stats))
         .route("/api/v1/profile/{user}/scores", get(profiles::scores))
         .route("/api/v1/profile/{user}/likes", get(profiles::likes))
         .route("/api/v1/profile/{user}/bookmarks", get(profiles::bookmarks))

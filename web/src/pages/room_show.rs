@@ -463,6 +463,9 @@ pub fn RoomPage() -> impl IntoView {
     // /joined hydration failed after its retries: without a visible error
     // the user stared at an infinite "Connecting to the room" spinner.
     let join_error = RwSignal::new(false);
+    // 409 from the entry endpoint: the room hit its concurrent player
+    // cap (owner's plan). (count, cap) for the message.
+    let room_full = RwSignal::new(Option::<(i64, i64)>::None);
     let party = RwSignal::new(Option::<Value>::None);
     let party_feedback = RwSignal::new(Option::<Value>::None);
     let current_time = RwSignal::new(0.0_f64);
@@ -680,6 +683,13 @@ pub fn RoomPage() -> impl IntoView {
                     needs_password.set(true);
                 }
                 Err(e) if e.status == 404 => not_found.set(true),
+                Err(e) if e.status == 409 => {
+                    crate::seo::set_noindex();
+                    room_full.set(Some((
+                        e.body["count"].as_i64().unwrap_or(0),
+                        e.body["cap"].as_i64().unwrap_or(0),
+                    )));
+                }
                 Err(_) => {}
             }
         });
@@ -1059,7 +1069,32 @@ pub fn RoomPage() -> impl IntoView {
                             <Show
                                 when=move || needs_password.get()
                                 fallback=move || view! {
-                                    {move || if join_error.get() {
+                                    {move || if let Some((count, cap)) = room_full.get() {
+                                        view! {
+                                            <div class="flex flex-1 items-center justify-center px-4">
+                                                <div class="w-full max-w-sm space-y-4 rounded-xl border border-amber-500/30 bg-surface-raised/60 p-6 text-center">
+                                                    <h2 class="text-xl font-medium text-white">{t("This room is full")}</h2>
+                                                    <p class="text-sm text-white/60">
+                                                        {tr("Room full count", &[("count", count.to_string()), ("cap", cap.to_string())])}
+                                                    </p>
+                                                    <p class="text-xs text-white/40">{t("Room full host hint")}</p>
+                                                    <button type="button" class="btn-primary w-full"
+                                                        on:click=move |_| {
+                                                            // Spots free up as players leave, a retry
+                                                            // can genuinely succeed here.
+                                                            if let Some(w) = web_sys::window() {
+                                                                let _ = w.location().reload();
+                                                            }
+                                                        }>
+                                                        {t("Retry")}
+                                                    </button>
+                                                    <div>
+                                                        <A href="/" attr:class="text-sm text-white/50 underline hover:text-white">{t("Back to home")}</A>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        }.into_any()
+                                    } else if join_error.get() {
                                         view! {
                                             <div class="flex flex-1 items-center justify-center px-4">
                                                 <div class="w-full max-w-sm space-y-4 rounded-xl border border-red-500/30 bg-surface-raised/60 p-6 text-center">

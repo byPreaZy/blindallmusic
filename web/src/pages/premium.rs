@@ -154,11 +154,13 @@ pub fn PremiumPage() -> impl IntoView {
                                         {t("4.99 €/month, cancel anytime")}
                                     </p>
                                     <ul class="mt-2 space-y-1 text-sm text-white/70">
+                                        <li>"👥 " {t("Plus perk room cap")}</li>
+                                        <li>"📅 " {t("Plus perk archive")}</li>
+                                        <li>"📊 " {t("Plus perk stats")}</li>
                                         <li>"♾️ " {t("Unlimited rooms, playlists and tracks")}</li>
-                                        <li>"🚫 " {t("No ads, forever")}</li>
                                         <li>"💛 " {t("Daily-challenge revive")}</li>
-                                        <li>"🏷️ " {t("Custom tag")}</li>
-                                        <li>"👑 " {t("All supporter perks")}</li>
+                                        <li>"🏷️ " {t("Custom tag, crown and reactions")}</li>
+                                        <li>"🚫 " {t("No promo banners")}</li>
                                     </ul>
                                 </div>
                                 <div class="mt-4 flex flex-wrap gap-2">
@@ -185,6 +187,7 @@ pub fn PremiumPage() -> impl IntoView {
                                     </p>
                                     <ul class="mt-2 space-y-1 text-sm text-white/70">
                                         <li>"👑 " {t("Everything in Plus")}</li>
+                                        <li>"🎉 " {t("Pro perk unlimited players")}</li>
                                         <li>"📍 " {t("Venue branding on the TV screen")}</li>
                                         <li>"📺 " {t("Room photo for your venue")}</li>
                                         <li>"🧭 " {t("Pro space: setup checklist and room stats")}</li>

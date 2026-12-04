@@ -121,6 +121,7 @@ pub fn ProfilePage() -> impl IntoView {
                     view! {
                         <div class="mb-6 space-y-4">
                             <PerformanceBanner perf=h["performance"].clone() rank=h["rank"].clone() />
+                            <AdvancedStats profile_id=user_id() />
                             <ProfileBadges badges=h["badges"].as_array().cloned().unwrap_or_default() />
                             <ProfileTopRooms rooms=h["top_rooms"].as_array().cloned().unwrap_or_default() profile_id=user_id() />
                         </div>
@@ -364,6 +365,109 @@ fn ProfileHeader(
                     </div>
                 </section>
             }.into_any()
+        }}
+    }
+}
+
+/// Plus perk: deep personal stats, own profile only. Free users get a
+/// teaser card instead, the data itself never leaves the API for them.
+#[component]
+fn AdvancedStats(profile_id: String) -> impl IntoView {
+    let auth = use_auth();
+    let stats = RwSignal::new(Option::<Value>::None);
+    let denied = RwSignal::new(false);
+    let own = Memo::new(move |_| {
+        auth.user
+            .get()
+            .map(|u| u.id.to_string() == profile_id)
+            .unwrap_or(false)
+    });
+    let entitled = Memo::new(move |_| {
+        auth.user
+            .get()
+            .map(|u| u.donor_perks.iter().any(|p| p == "advanced_stats"))
+            .unwrap_or(false)
+    });
+    Effect::new(move |_| {
+        if !own.get() || !entitled.get() {
+            return;
+        }
+        leptos::task::spawn_local(async move {
+            match api::get::<Value>("/api/v1/stats/me").await {
+                Ok(v) => stats.set(Some(v)),
+                Err(e) if e.status == 403 => denied.set(true),
+                Err(_) => {}
+            }
+        });
+    });
+
+    view! {
+        {move || {
+            if !own.get() {
+                return view! { <div/> }.into_any();
+            }
+            if !entitled.get() || denied.get() {
+                return view! {
+                    <A href="/premium" attr:class="flex items-center justify-between rounded-2xl border border-dashed border-amber-500/30 bg-amber-500/5 px-4 py-3 transition hover:border-amber-400/50">
+                        <div>
+                            <p class="text-sm font-semibold text-amber-200">{t("Advanced stats title")}</p>
+                            <p class="text-xs text-white/40">{t("Advanced stats teaser")}</p>
+                        </div>
+                        <span class="text-xs font-bold text-amber-300">"Plus"</span>
+                    </A>
+                }.into_any();
+            }
+            match stats.get() {
+                None => view! {
+                    <div class="h-24 animate-pulse rounded-2xl border border-white/10 bg-white/5"></div>
+                }.into_any(),
+                Some(st) => {
+                    let rooms = &st["rooms"];
+                    let daily = &st["daily"];
+                    let avg = rooms["avg_answer_time"].as_f64().unwrap_or(0.0);
+                    let mg = st["minigames"].as_array().cloned().unwrap_or_default();
+                    view! {
+                        <section class="rounded-2xl border border-amber-500/20 bg-gradient-to-br from-amber-500/5 to-transparent p-4 sm:p-5">
+                            <h2 class="mb-4 text-sm font-bold uppercase tracking-wider text-amber-300/80">
+                                {t("Advanced stats title")}
+                            </h2>
+                            <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                                <div class="rounded-xl border border-white/10 bg-white/5 px-3 py-3 text-center">
+                                    <p class="text-xl font-black tabular-nums text-white">{rooms["correct_answers"].as_i64().unwrap_or(0)}</p>
+                                    <p class="text-[10px] font-semibold uppercase tracking-wide text-white/45">{t("Correct answers")}</p>
+                                </div>
+                                <div class="rounded-xl border border-white/10 bg-white/5 px-3 py-3 text-center">
+                                    <p class="text-xl font-black tabular-nums text-brand-secondary">{format!("{avg:.1}s")}</p>
+                                    <p class="text-[10px] font-semibold uppercase tracking-wide text-white/45">{t("Avg answer time")}</p>
+                                </div>
+                                <div class="rounded-xl border border-white/10 bg-white/5 px-3 py-3 text-center">
+                                    <p class="text-xl font-black tabular-nums text-white">{daily["days_played"].as_i64().unwrap_or(0)}</p>
+                                    <p class="text-[10px] font-semibold uppercase tracking-wide text-white/45">{t("Dailies played")}</p>
+                                </div>
+                                <div class="rounded-xl border border-white/10 bg-white/5 px-3 py-3 text-center">
+                                    <p class="text-xl font-black tabular-nums text-amber-300">{daily["best_score"].as_i64().unwrap_or(0)}"/10"</p>
+                                    <p class="text-[10px] font-semibold uppercase tracking-wide text-white/45">{t("Best daily")}</p>
+                                </div>
+                            </div>
+                            {(!mg.is_empty()).then(|| view! {
+                                <div class="mt-4 border-t border-white/5 pt-3">
+                                    <p class="mb-2 text-[10px] font-semibold uppercase tracking-wide text-white/40">{t("Minigame breakdown")}</p>
+                                    <div class="flex flex-wrap gap-2">
+                                        {mg.iter().map(|row| {
+                                            let gt = row["game_type"].as_str().unwrap_or("").to_string();
+                                            view! {
+                                                <span class="rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs text-white/70">
+                                                    {t(crate::components::minigame::game_name(&gt))}": "<strong class="text-white">{row["correct"].as_i64().unwrap_or(0)}</strong>
+                                                </span>
+                                            }
+                                        }).collect::<Vec<_>>()}
+                                    </div>
+                                </div>
+                            })}
+                        </section>
+                    }.into_any()
+                }
+            }
         }}
     }
 }

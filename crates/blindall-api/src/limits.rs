@@ -10,6 +10,24 @@ pub const FREE_MAX_ROOMS: i64 = 2;
 pub const FREE_MAX_PLAYLISTS: i64 = 3;
 pub const FREE_MAX_TRACKS_PER_PLAYLIST: i64 = 50;
 
+/// Concurrent player cap per room, keyed by the room OWNER's plan
+/// (Kahoot model: joining stays free for everyone, hosting bigger
+/// crowds is what costs). Pro is the bar/venue plan, no cap.
+pub const FREE_ROOM_PLAYER_CAP: i64 = 10;
+pub const PLUS_ROOM_PLAYER_CAP: i64 = 30;
+
+/// None means unlimited. `plan` is the owner's entitled plan.
+pub fn room_player_cap(plan: Option<&str>, is_admin: bool) -> Option<i64> {
+    if is_admin || plan == Some("pro") {
+        return None;
+    }
+    Some(if plan.is_some() {
+        PLUS_ROOM_PLAYER_CAP
+    } else {
+        FREE_ROOM_PLAYER_CAP
+    })
+}
+
 /// True when the user has no entitled subscription. Admins are never
 /// limited (they curate official content).
 pub async fn plan_is_free(state: &AppState, user_id: i64, is_admin: bool) -> bool {
