@@ -1102,9 +1102,11 @@ pub fn DocsSupportPage() -> impl IntoView {
                             <h2 class="text-xl font-bold text-amber-300">"⭐ Blind'All Plus"</h2>
                             <p class="mt-1 text-sm font-semibold text-amber-200">{t("4.99 €/month, cancel anytime")}</p>
                             <ul class=format!("mt-3 space-y-1.5 text-sm {}", TXT)>
-                                <li>"🚫 " {t("No ads, forever")}</li>
+                                <li>"👥 " {t("Rooms up to 30 players")}</li>
+                                <li>"📅 " {t("Daily archive and streak repair")}</li>
+                                <li>"📊 " {t("Advanced stats")}</li>
+                                <li>"🚫 " {t("No promo banners")}</li>
                                 <li>"💛 " {t("Daily-challenge revive")}</li>
-                                <li>"🏷️ " {t("Custom tag")}</li>
                                 <li>"👑 " {t("All supporter perks")}</li>
                             </ul>
                             <div class="mt-4">
