@@ -199,6 +199,7 @@ pub fn FinishedRoundModal(
 ) -> impl IntoView {
     let active_tab = RwSignal::new("players");
     let countdown = RwSignal::new(0_i64);
+    let invite_copied = RwSignal::new(false);
 
     let countdown_iv = StoredValue::new(None::<SendWrapper<gloo_timers::callback::Interval>>);
     Effect::new(move |_| {
@@ -370,7 +371,25 @@ pub fn FinishedRoundModal(
                                 </div>
                             </Show>
                         </div>
-                        <div class="flex shrink-0 items-center justify-end gap-2">
+                        <div class="flex shrink-0 flex-wrap items-center justify-end gap-2">
+                            // Post-round is the peak engagement moment: invite
+                            // friends while the podium is up.
+                            <button type="button" class="btn-secondary !px-4 !py-2"
+                                on:click=move |_| {
+                                    let url = web_sys::window()
+                                        .map(|w| w.location().href().unwrap_or_default())
+                                        .unwrap_or_default();
+                                    if let Some(w) = web_sys::window() {
+                                        let _ = w.navigator().clipboard().write_text(&url);
+                                    }
+                                    invite_copied.set(true);
+                                    gloo_timers::callback::Timeout::new(1_500, move || {
+                                        let _ = invite_copied.try_set(false);
+                                    })
+                                    .forget();
+                                }>
+                                {move || if invite_copied.get() { t("Link copied!") } else { t("Invite friends") }}
+                            </button>
                             <Show when=move || room.get().can_edit>
                                 <button type="button" class="btn-primary !px-4 !py-2"
                                     on:click=move |_| {

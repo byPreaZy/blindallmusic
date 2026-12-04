@@ -80,11 +80,33 @@ pub fn RoomCreatePage() -> impl IntoView {
         categories.set(fetch_categories().await);
     });
 
+    // ---- wizard step 2: playlist choice ------------------------------------
+    // The room is only playable once a playlist is attached. The old flow
+    // dropped the user on the full edit form, most never found the attach
+    // dropdown. Now they pick the music here and land in a ready room.
+    let step = RwSignal::new(1u8);
+    let playlists = RwSignal::new(Vec::<Value>::new());
+    let selected_playlist = RwSignal::new(0i64);
+    leptos::task::spawn_local(async move {
+        if let Ok(v) = api::get::<Value>("/api/v1/playlists?scope=public").await {
+            let list = v["playlists"].as_array().cloned().unwrap_or_default();
+            if let Some(first) = list.first().and_then(|p| p["id"].as_i64()) {
+                selected_playlist.set(first);
+            }
+            playlists.set(list);
+        }
+    });
+
     let submit = move |ev: leptos::ev::SubmitEvent| {
         ev.prevent_default();
+        if step.get_untracked() == 1 {
+            step.set(2);
+            return;
+        }
         busy.set(true);
         error.set(None);
         let navigate = navigate.with_value(|n| n.clone());
+        let pid = selected_playlist.get_untracked();
         leptos::task::spawn_local(async move {
             let body = json!({
                 "name": name.get_untracked(),
@@ -93,7 +115,17 @@ pub fn RoomCreatePage() -> impl IntoView {
             match api::post::<Value, _>("/api/v1/rooms", &body).await {
                 Ok(v) => {
                     let slug = v["room"]["slug"].as_str().unwrap_or_default().to_string();
-                    navigate(&format!("/rooms/{slug}/edit"), Default::default());
+                    let room_id = v["room"]["id"].as_i64().unwrap_or(0);
+                    // A failed attach is not fatal: the room exists and the
+                    // user can attach from the edit page.
+                    if room_id > 0 && pid > 0 {
+                        let _ = api::post::<Value, _>(
+                            &format!("/api/v1/rooms/{room_id}/playlists/attach"),
+                            &json!({"playlist_id": pid}),
+                        )
+                        .await;
+                    }
+                    navigate(&format!("/rooms/{slug}"), Default::default());
                 }
                 Err(e) => {
                     error.set(Some(e.message));
@@ -124,32 +156,93 @@ pub fn RoomCreatePage() -> impl IntoView {
             })}
             <Show when=move || !at_limit()>
             <form on:submit=submit class="mt-6 space-y-5 rounded-xl border border-white/10 bg-surface-raised/60 p-6">
+                <div class="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-white/40">
+                    <span class=move || if step.get() == 1 { "text-brand-accent" } else { "" }>{t("Name")}</span>
+                    <span aria-hidden="true">"→"</span>
+                    <span class=move || if step.get() == 2 { "text-brand-accent" } else { "" }>{t("Playlist")}</span>
+                </div>
                 {move || error.get().map(|e| view! {
                     <div class="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">{e}</div>
                 })}
-                <div>
-                    <label class="mb-1.5 block text-sm text-white/70">{t("Name")}</label>
-                    <input type="text" maxlength="25" required
-                        class="w-full rounded-lg border border-white/10 bg-surface-base px-3 py-2 text-white outline-none focus:border-brand-accent/50"
-                        prop:value=name on:input=move |ev| name.set(event_target_value(&ev))/>
-                </div>
-                <div>
-                    <label class="mb-1.5 block text-sm text-white/70">
-                        {t("Category")}{" "}<span class="text-white/40">{format!("({})", t("optional"))}</span>
-                    </label>
-                    <input type="text" maxlength="50" list="room-category-options-create"
-                        class="w-full rounded-lg border border-white/10 bg-surface-base px-3 py-2 text-white outline-none focus:border-brand-accent/50"
-                        placeholder={t("e.g. Quiz night, Karaoke...")}
-                        prop:value=category_name on:input=move |ev| category_name.set(event_target_value(&ev))/>
-                    <datalist id="room-category-options-create">
-                        <For each=move || categories.get() key=|c| c.id children=|c: Category| {
-                            view! { <option value=c.name.clone()/> }
-                        }/>
-                    </datalist>
-                </div>
-                <button type="submit" class="btn-primary w-full" disabled=move || busy.get()>
-                    {t("Create")}
-                </button>
+                <Show when=move || step.get() == 1 fallback=move || view! {
+                    <div class="space-y-4">
+                        <div>
+                            <p class="text-sm font-medium text-white">{t("Choose a playlist")}</p>
+                            <p class="mt-1 text-xs text-white/50">
+                                {t("Pick the music your room will play. You can change everything later.")}
+                            </p>
+                        </div>
+                        <Show when=move || playlists.get().is_empty() fallback=move || view! {
+                            <div class="max-h-64 space-y-2 overflow-y-auto">
+                                <For each=move || playlists.get() key=|p| p["id"].as_i64().unwrap_or(0) children=move |p: Value| {
+                                    let pid = p["id"].as_i64().unwrap_or(0);
+                                    let pname = p["name"].as_str().unwrap_or_default().to_string();
+                                    let tracks = p["total_tracks"].as_i64()
+                                        .or_else(|| p["tracks_count"].as_i64())
+                                        .unwrap_or(0);
+                                    view! {
+                                        <button type="button"
+                                            class=move || format!(
+                                                "flex w-full items-center justify-between rounded-lg border px-3 py-2.5 text-left transition {}",
+                                                if selected_playlist.get() == pid {
+                                                    "border-brand-accent/60 bg-brand-accent/15 text-white"
+                                                } else {
+                                                    "border-white/10 bg-surface-base text-white/70 hover:border-white/25"
+                                                }
+                                            )
+                                            on:click=move |_| selected_playlist.set(pid)>
+                                            <span class="min-w-0 truncate text-sm font-medium">{pname}</span>
+                                            <span class="ml-2 shrink-0 text-xs text-white/40">{tracks}" "{t("tracks")}</span>
+                                        </button>
+                                    }
+                                }/>
+                            </div>
+                        }>
+                            <div class="rounded-lg border border-white/10 bg-white/5 px-4 py-4 text-center">
+                                <p class="text-sm text-white/60">{t("No playlists available yet")}</p>
+                                <A href="/playlists/create" attr:class="mt-2 inline-block text-sm text-brand-accent hover:underline">
+                                    {t("Create a playlist")}
+                                </A>
+                            </div>
+                        </Show>
+                        <div class="flex gap-2">
+                            <button type="button" class="btn-secondary flex-1" on:click=move |_| step.set(1)>
+                                {t("Back")}
+                            </button>
+                            <button type="submit" class="btn-primary flex-1"
+                                disabled=move || busy.get() || (!playlists.get().is_empty() && selected_playlist.get() == 0)>
+                                {move || if busy.get() { t("Setting up your room") } else { t("Create my room") }}
+                            </button>
+                        </div>
+                    </div>
+                }>
+                    <div class="space-y-5">
+                        <div>
+                            <label class="mb-1.5 block text-sm text-white/70" for="room-create-name">{t("Name")}</label>
+                            <input id="room-create-name" type="text" maxlength="25" required
+                                class="w-full rounded-lg border border-white/10 bg-surface-base px-3 py-2 text-white outline-none focus:border-brand-accent/50"
+                                prop:value=name on:input=move |ev| name.set(event_target_value(&ev))/>
+                        </div>
+                        <div>
+                            <label class="mb-1.5 block text-sm text-white/70" for="room-create-category">
+                                {t("Category")}{" "}<span class="text-white/40">{format!("({})", t("optional"))}</span>
+                            </label>
+                            <input id="room-create-category" type="text" maxlength="50" list="room-category-options-create"
+                                class="w-full rounded-lg border border-white/10 bg-surface-base px-3 py-2 text-white outline-none focus:border-brand-accent/50"
+                                placeholder={t("e.g. Quiz night, Karaoke...")}
+                                prop:value=category_name on:input=move |ev| category_name.set(event_target_value(&ev))/>
+                            <datalist id="room-category-options-create">
+                                <For each=move || categories.get() key=|c| c.id children=|c: Category| {
+                                    view! { <option value=c.name.clone()/> }
+                                }/>
+                            </datalist>
+                        </div>
+                        <button type="submit" class="btn-primary w-full"
+                            disabled=move || name.get().trim().is_empty()>
+                            {t("Continue")}
+                        </button>
+                    </div>
+                </Show>
             </form>
             </Show>
         </div>

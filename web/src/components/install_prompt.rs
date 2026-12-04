@@ -10,7 +10,13 @@ use wasm_bindgen::JsCast;
 #[component]
 pub fn InstallPrompt() -> impl IntoView {
     let deferred = RwSignal::new_local(Option::<web_sys::Event>::None);
-    let dismissed = RwSignal::new(false);
+    // Dismissal is persisted: the prompt must not come back on every visit.
+    let dismissed = RwSignal::new(
+        web_sys::window()
+            .and_then(|w| w.local_storage().ok().flatten())
+            .and_then(|s| s.get_item("blindall_install_dismissed").ok().flatten())
+            .is_some(),
+    );
     let ios_hint = RwSignal::new(false);
     let installed = RwSignal::new(false);
 
@@ -50,7 +56,25 @@ pub fn InstallPrompt() -> impl IntoView {
                     .ok()
                     .and_then(|v| v.as_bool())
                     .unwrap_or(false);
-            if is_ios && !standalone {
+            // Never on the very first visit: install before experiencing
+            // any value feels like spam. From the second full page load on.
+            let visits = w
+                .local_storage()
+                .ok()
+                .flatten()
+                .and_then(|s| {
+                    let n = s
+                        .get_item("blindall_visits")
+                        .ok()
+                        .flatten()
+                        .and_then(|v| v.parse::<u32>().ok())
+                        .unwrap_or(0)
+                        + 1;
+                    let _ = s.set_item("blindall_visits", &n.to_string());
+                    Some(n)
+                })
+                .unwrap_or(1);
+            if is_ios && !standalone && visits >= 2 {
                 ios_hint.set(true);
             }
             let _cb = SendWrapper::new(cb);
@@ -115,7 +139,12 @@ pub fn InstallPrompt() -> impl IntoView {
                         </button>
                     })}
                     <button type="button" aria-label=t("Dismiss") class="shrink-0 text-white/40 hover:text-white/80"
-                        on:click=move |_| dismissed.set(true)>
+                        on:click=move |_| {
+                            if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                let _ = s.set_item("blindall_install_dismissed", "1");
+                            }
+                            dismissed.set(true);
+                        }>
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="h-5 w-5">
                             <path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z" />
                         </svg>

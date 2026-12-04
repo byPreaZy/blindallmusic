@@ -275,6 +275,57 @@ fn Shell() -> impl IntoView {
                 </main>
                 <AppFooter/>
                 <crate::components::install_prompt::InstallPrompt/>
+                <SwUpdateToast/>
             </div>
+    }
+}
+
+/// "New version available" toast. The service worker defers its reload
+/// while the user is inside a room (see index.html) and fires
+/// `blindall:sw-update` instead: the user picks when to reload.
+#[component]
+fn SwUpdateToast() -> impl IntoView {
+    let visible = RwSignal::new(false);
+    {
+        use wasm_bindgen::JsCast;
+        let cb = wasm_bindgen::closure::Closure::wrap(Box::new(move |_: web_sys::Event| {
+            visible.set(true);
+        }) as Box<dyn FnMut(_)>);
+        if let Some(w) = web_sys::window() {
+            let _ = w.add_event_listener_with_callback(
+                "blindall:sw-update",
+                cb.as_ref().unchecked_ref(),
+            );
+        }
+        // App-lifetime listener, intentional leak.
+        cb.forget();
+    }
+    view! {
+        <Show when=move || visible.get()>
+            <div class="fixed bottom-20 left-1/2 z-[70] w-[92vw] max-w-sm -translate-x-1/2 rounded-xl border border-brand-accent/40 bg-brand-midnight/95 p-3 shadow-2xl backdrop-blur md:bottom-4 sm:left-auto sm:right-4 sm:translate-x-0">
+                <div class="flex items-start gap-3">
+                    <div class="min-w-0 flex-1">
+                        <p class="text-sm font-semibold text-white">{crate::i18n::t("A new version is available")}</p>
+                        <p class="mt-0.5 text-xs leading-snug text-white/60">
+                            {crate::i18n::t("Reload to get the latest fixes and improvements.")}
+                        </p>
+                    </div>
+                    <button type="button" class="btn-primary btn-sm shrink-0"
+                        on:click=move |_| {
+                            if let Some(w) = web_sys::window() {
+                                let _ = w.location().reload();
+                            }
+                        }>
+                        {crate::i18n::t("Update")}
+                    </button>
+                    <button type="button" aria-label=crate::i18n::t("Dismiss") class="shrink-0 text-white/40 hover:text-white/80"
+                        on:click=move |_| visible.set(false)>
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="h-5 w-5">
+                            <path d="M6.28 5.22a.75.75 0 0 0-1.06 1.06L8.94 10l-3.72 3.72a.75.75 0 1 0 1.06 1.06L10 11.06l3.72 3.72a.75.75 0 1 0 1.06-1.06L11.06 10l3.72-3.72a.75.75 0 0 0-1.06-1.06L10 8.94 6.28 5.22Z" />
+                        </svg>
+                    </button>
+                </div>
+            </div>
+        </Show>
     }
 }

@@ -68,11 +68,37 @@
             .catch(() => {});
           // The worker skipWaiting+claims clients on install: when control
           // changes, a new version is live -> reload to run fresh code.
+          // Exception: inside a room a reload mid-round drops the audio and
+          // the answer input, so the reload is deferred to the next visit
+          // outside gameplay.
+          const inGame = () => {
+            const p = location.pathname;
+            return /^\/rooms\/[^/]+(\/(live|pad)?)?\/?$/.test(p)
+              && p !== '/rooms/create'
+              && !p.endsWith('/edit');
+          };
           let reloaded = false;
-          navigator.serviceWorker.addEventListener('controllerchange', () => {
+          const reloadOnce = () => {
             if (reloaded) return;
             reloaded = true;
+            try { localStorage.removeItem('blindall_sw_pending'); } catch (e) {}
             location.reload();
+          };
+          // A deferred update from a previous gameplay session applies as
+          // soon as the user browses outside rooms.
+          try {
+            if (localStorage.getItem('blindall_sw_pending') === '1' && !inGame()) {
+              reloadOnce();
+            }
+          } catch (e) {}
+          navigator.serviceWorker.addEventListener('controllerchange', () => {
+            if (inGame()) {
+              try { localStorage.setItem('blindall_sw_pending', '1'); } catch (e) {}
+              // The app shows a "new version" toast with a manual reload.
+              window.dispatchEvent(new CustomEvent('blindall:sw-update'));
+              return;
+            }
+            reloadOnce();
           });
         });
       }

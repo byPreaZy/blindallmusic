@@ -130,7 +130,7 @@ pub fn GamesIndexPage() -> impl IntoView {
 
             <Show when=move || auth.ready.get() && auth.user.get().map(|u| u.is_guest).unwrap_or(true) && !loading.get()>
                 <div class="mb-6 rounded-xl border border-amber-400/30 bg-amber-400/10 px-4 py-3 text-sm text-amber-200">
-                    {t("Log in to save your scores.")}
+                    {t("Mini-games require a free account. Register in a few seconds, your guest stats are kept.")}
                 </div>
             </Show>
 

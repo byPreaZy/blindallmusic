@@ -460,6 +460,9 @@ pub fn RoomPage() -> impl IntoView {
     let round_finished = RwSignal::new(false);
     let finalizing = RwSignal::new(false);
     let joined = RwSignal::new(false);
+    // /joined hydration failed after its retries: without a visible error
+    // the user stared at an infinite "Connecting to the room" spinner.
+    let join_error = RwSignal::new(false);
     let party = RwSignal::new(Option::<Value>::None);
     let party_feedback = RwSignal::new(Option::<Value>::None);
     let current_time = RwSignal::new(0.0_f64);
@@ -490,6 +493,14 @@ pub fn RoomPage() -> impl IntoView {
     let mobile_tab = RwSignal::new("playlist");
     let public_rooms = RwSignal::new(Vec::<Value>::new());
     let suggestion_open = RwSignal::new(false);
+    // First-visit onboarding: a one-time 3-step explainer, persisted once
+    // dismissed. New players previously had to infer the rules from the UI.
+    let onboarding_seen = RwSignal::new(
+        web_sys::window()
+            .and_then(|w| w.local_storage().ok().flatten())
+            .and_then(|s| s.get_item("blindall_onboarded").ok().flatten())
+            .is_some(),
+    );
 
     let nav = navigate.clone();
     Effect::new(move |_| {
@@ -549,11 +560,15 @@ pub fn RoomPage() -> impl IntoView {
                 }
             }
             let Some(data) = data else {
+                if !round_id.is_disposed() {
+                    join_error.set(true);
+                }
                 return;
             };
             if round_id.is_disposed() {
                 return;
             }
+            join_error.set(false);
             round.set(data.round);
             start_offset.set(data.start_time);
             track.set(data.track);
@@ -1039,13 +1054,40 @@ pub fn RoomPage() -> impl IntoView {
                             <Show
                                 when=move || needs_password.get()
                                 fallback=move || view! {
-                                    <div class="flex flex-1 items-center justify-center gap-4">
-                                        <Spinner/>
-                                        <div>
-                                            <h2 class="text-xl font-medium text-white">{t("Loading")}"…"</h2>
-                                            <p class="mt-1 text-sm text-white/60">{t("Connecting to the room")}</p>
-                                        </div>
-                                    </div>
+                                    {move || if join_error.get() {
+                                        view! {
+                                            <div class="flex flex-1 items-center justify-center px-4">
+                                                <div class="w-full max-w-sm space-y-4 rounded-xl border border-red-500/30 bg-surface-raised/60 p-6 text-center">
+                                                    <h2 class="text-xl font-medium text-white">{t("Could not join the room")}</h2>
+                                                    <p class="text-sm text-white/60">{t("Check your connection and try again.")}</p>
+                                                    <button type="button" class="btn-primary w-full"
+                                                        on:click=move |_| {
+                                                            // Full reload: the join flow (guest auth,
+                                                            // presence, hydration, realtime wiring)
+                                                            // restarts cleanly, nothing is input yet.
+                                                            if let Some(w) = web_sys::window() {
+                                                                let _ = w.location().reload();
+                                                            }
+                                                        }>
+                                                        {t("Retry")}
+                                                    </button>
+                                                    <div>
+                                                        <A href="/" attr:class="text-sm text-white/50 underline hover:text-white">{t("Back to home")}</A>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        }.into_any()
+                                    } else {
+                                        view! {
+                                            <div class="flex flex-1 items-center justify-center gap-4">
+                                                <Spinner/>
+                                                <div>
+                                                    <h2 class="text-xl font-medium text-white">{t("Loading")}"…"</h2>
+                                                    <p class="mt-1 text-sm text-white/60">{t("Connecting to the room")}</p>
+                                                </div>
+                                            </div>
+                                        }.into_any()
+                                    }}
                                 }
                             >
                         <div class="flex flex-1 items-center justify-center">
@@ -1070,7 +1112,7 @@ pub fn RoomPage() -> impl IntoView {
                                     <input bind:value=password_input type="password" required class="form-input"/>
                                 </div>
                                 <button type="submit" class="btn-primary w-full">
-                                    {t("Login")}
+                                    {t("Enter the room")}
                                 </button>
                                 <p class="text-center text-xs text-white/50">
                                     {t("If you are the owner of the room and have forgotten the password, you can change it on")}" "
@@ -1319,6 +1361,53 @@ pub fn RoomPage() -> impl IntoView {
                     room.get().url.clone().unwrap_or_else(|| format!("/rooms/{}", room_id.get()))
                 }/>
                 <SuggestionModal open=suggestion_open room_id=room_id track=track/>
+
+                <Show when=move || !onboarding_seen.get() && !pad_mode>
+                    <div class="fixed inset-0 z-[80] flex items-center justify-center px-4">
+                        <div class="retro-modal-overlay" on:click=move |_| {
+                            if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                let _ = s.set_item("blindall_onboarded", "1");
+                            }
+                            onboarding_seen.set(true);
+                        }></div>
+                        <div class="retro-modal-panel relative max-w-md" role="dialog" aria-modal="true" aria-label=t("How it works")>
+                            <div class="border-b border-white/10 px-6 py-4">
+                                <h3 class="retro-title retro-title--accent text-lg">{t("How it works")}</h3>
+                            </div>
+                            <div class="space-y-4 p-6">
+                                <ol class="space-y-3 text-sm text-white/80">
+                                    <li class="flex gap-3">
+                                        <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-accent/20 text-xs font-bold text-brand-accent">"1"</span>
+                                        <span>{t("Listen carefully to the music excerpt.")}</span>
+                                    </li>
+                                    <li class="flex gap-3">
+                                        <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-accent/20 text-xs font-bold text-brand-accent">"2"</span>
+                                        <span>{t("Type the artist or the title in the answer field.")}</span>
+                                    </li>
+                                    <li class="flex gap-3">
+                                        <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand-accent/20 text-xs font-bold text-brand-accent">"3"</span>
+                                        <span>{t("The faster you answer, the more points you score.")}</span>
+                                    </li>
+                                </ol>
+                                <p class="text-xs text-white/50">
+                                    {t("If the sound does not start by itself, your browser is waiting for a first tap: use the sound button when it appears.")}
+                                </p>
+                                <p class="text-xs text-white/50">
+                                    {t("Fair play: leaving this tab during a track locks answering until the next one.")}
+                                </p>
+                                <button type="button" class="btn-primary w-full"
+                                    on:click=move |_| {
+                                        if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                            let _ = s.set_item("blindall_onboarded", "1");
+                                        }
+                                        onboarding_seen.set(true);
+                                    }>
+                                    {t("Let's play!")}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </Show>
             </Show>
         </div>
     }
