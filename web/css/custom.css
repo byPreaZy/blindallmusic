@@ -1315,11 +1315,17 @@
     }
 
     .room-actions .room-action-btn {
-      @apply min-h-[2.75rem] min-w-0 flex-1 px-1 py-2;
+      @apply min-h-[2.75rem] min-w-0 flex-1 flex-col gap-0.5 px-1 py-1.5;
     }
 
     .room-actions .room-action-btn svg {
-      @apply h-5 w-5;
+      @apply h-5 w-5 shrink-0;
+    }
+
+    /* A bare pictogram is not enough for non-standard actions (share, TV,
+       bookmark): the label stays visible, tiny and truncated if needed. */
+    .room-actions .room-action-btn__label {
+      @apply max-w-full overflow-hidden text-ellipsis whitespace-nowrap text-[0.55rem] leading-none tracking-[0.02em];
     }
   }
 

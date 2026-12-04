@@ -1189,8 +1189,10 @@ pub fn CategoryLandingPage() -> impl IntoView {
     view! {
         <div class="mx-auto max-w-5xl space-y-8 px-4 py-8">
             <Show when=move || not_found.get()>
-                <div class="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-6 text-center text-red-300">
-                    "404 : "{t("Page not found")}
+                <div class="py-16 text-center">
+                    <p class="retro-title retro-title--white text-3xl">"404"</p>
+                    <p class="mt-3 text-white/60">{t("This page does not exist or has moved.")}</p>
+                    <A href="/" attr:class="btn-primary mt-6 inline-block">{t("Back to home")}</A>
                 </div>
             </Show>
             <Show when=move || data.get().is_none() && !not_found.get()>
