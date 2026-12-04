@@ -373,6 +373,13 @@ fn migrations() -> sqlx::migrate::Migrator {
             include_str!("../../../migrations/0045_funnel_events.sql").into(),
             false,
         ),
+        sqlx::migrate::Migration::new(
+            46,
+            "privacy_no_adsense".into(),
+            sqlx::migrate::MigrationType::Simple,
+            include_str!("../../../migrations/0046_privacy_no_adsense.sql").into(),
+            false,
+        ),
     ];
 
     sqlx::migrate::Migrator {

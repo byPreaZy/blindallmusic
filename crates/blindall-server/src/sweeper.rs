@@ -66,6 +66,11 @@ async fn sweep_once(
         }
         Err(e) => tracing::warn!(error = %e, "sweeper: dead_room_ids failed"),
     }
+    match blindall_db::maintenance::purge_old_funnel_events(pool).await {
+        Ok(n) if n > 0 => tracing::info!(deleted = n, "sweeper: purged old funnel events"),
+        Err(e) => tracing::warn!(error = %e, "sweeper: purge_old_funnel_events failed"),
+        _ => {}
+    }
     match blindall_db::maintenance::purge_expired_guests(pool).await {
         Ok(n) if n > 0 => tracing::info!(deleted = n, "sweeper: purged expired guests"),
         Err(e) => tracing::warn!(error = %e, "sweeper: purge_expired_guests failed"),
