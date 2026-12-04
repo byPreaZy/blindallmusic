@@ -22,6 +22,10 @@ pub fn LoginPage() -> impl IntoView {
     let busy = RwSignal::new(false);
     let remember = RwSignal::new(true);
     let navigate = use_navigate();
+    let next = StoredValue::new(
+        crate::auth::safe_next(use_query_map().get_untracked().get("next"))
+            .unwrap_or_else(|| "/".to_string()),
+    );
 
     let submit = move |ev: ev::SubmitEvent| {
         ev.prevent_default();
@@ -33,7 +37,7 @@ pub fn LoginPage() -> impl IntoView {
                 .login(&email.get(), &password.get(), remember.get())
                 .await
             {
-                Ok(()) => navigate("/", Default::default()),
+                Ok(()) => navigate(&next.get_value(), Default::default()),
                 Err(e) => error.set(Some(
                     e.first("email")
                         .or(e.first("password"))
@@ -52,12 +56,12 @@ pub fn LoginPage() -> impl IntoView {
                     <p class="form-error">{e}</p>
                 })}
                 <div>
-                    <label class="form-label">{t("Email")}</label>
-                    <input bind:value=email type="email" required class="form-input" autocomplete="email"/>
+                    <label class="form-label" for="login-email">{t("Email")}</label>
+                    <input id="login-email" bind:value=email type="email" required class="form-input" autocomplete="email"/>
                 </div>
                 <div>
-                    <label class="form-label">{t("Password")}</label>
-                    <input bind:value=password type="password" required class="form-input" autocomplete="current-password"/>
+                    <label class="form-label" for="login-password">{t("Password")}</label>
+                    <input id="login-password" bind:value=password type="password" required class="form-input" autocomplete="current-password"/>
                 </div>
                 <label class="flex select-none items-center gap-1.5" for="remember">
                     <input id="remember" type="checkbox" prop:checked=remember
@@ -72,7 +76,7 @@ pub fn LoginPage() -> impl IntoView {
                     <A href="/forgot-password" attr:class="text-white/50 hover:text-white hover:underline">
                         {t("Forgot your password?")}
                     </A>
-                    <A href="/register" attr:class="text-brand-accent hover:underline">{t("Register")}</A>
+                    <A href=crate::auth::auth_link("/register", Some(&next.get_value())) attr:class="text-brand-accent hover:underline">{t("Register")}</A>
                 </div>
                 <div class="text-center">
                     <A href="/" attr:class="text-sm text-white/50 underline hover:text-white">
@@ -92,6 +96,9 @@ pub fn SocialButtons() -> impl IntoView {
     // missing provider (e.g. Deezer without DEEZER_*) would 503 on click.
     // `None` while loading or on fetch error → show all (graceful fallback).
     let enabled = RwSignal::new(Option::<Vec<String>>::None);
+    let next = StoredValue::new(crate::auth::safe_next(
+        use_query_map().get_untracked().get("next"),
+    ));
     leptos::task::spawn_local(async move {
         if let Ok(v) = api::get::<Value>("/api/v1/auth/oauth/providers").await {
             enabled.set(Some(
@@ -141,6 +148,20 @@ pub fn SocialButtons() -> impl IntoView {
                                     match api::get::<Value>(&format!("/api/v1/auth/oauth/{id}/redirect")).await {
                                         Ok(v) => {
                                             if let Some(url) = v["url"].as_str() {
+                                                // The OAuth round trip loses the query string: keep the
+                                                // post-auth destination in storage for the callback.
+                                                if let Some(store) = web_sys::window()
+                                                    .and_then(|w| w.local_storage().ok().flatten())
+                                                {
+                                                    match next.get_value() {
+                                                        Some(n) => {
+                                                            let _ = store.set_item("blindall_oauth_next", &n);
+                                                        }
+                                                        None => {
+                                                            let _ = store.remove_item("blindall_oauth_next");
+                                                        }
+                                                    }
+                                                }
                                                 let _ = web_sys::window().map(|w| w.location().set_href(url));
                                             }
                                         }
@@ -178,6 +199,10 @@ pub fn RegisterPage() -> impl IntoView {
     let errors = RwSignal::new(Vec::<String>::new());
     let busy = RwSignal::new(false);
     let navigate = use_navigate();
+    let next = StoredValue::new(
+        crate::auth::safe_next(use_query_map().get_untracked().get("next"))
+            .unwrap_or_else(|| "/".to_string()),
+    );
 
     let submit = move |ev: ev::SubmitEvent| {
         ev.prevent_default();
@@ -194,7 +219,7 @@ pub fn RegisterPage() -> impl IntoView {
                 )
                 .await
             {
-                Ok(()) => navigate("/", Default::default()),
+                Ok(()) => navigate(&next.get_value(), Default::default()),
                 Err(e) => {
                     let mut errs: Vec<String> = e.errors.values().flatten().cloned().collect();
                     if errs.is_empty() {
@@ -220,24 +245,27 @@ pub fn RegisterPage() -> impl IntoView {
                     })
                 }}
                 <div>
-                    <label class="form-label">{t("Name")} " / " {t("Nickname")}</label>
-                    <input bind:value=name type="text" required maxlength="25" class="form-input"/>
+                    <label class="form-label" for="register-name">{t("Name")} " / " {t("Nickname")}</label>
+                    <input id="register-name" bind:value=name type="text" required maxlength="25" class="form-input"/>
                 </div>
                 <div>
-                    <label class="form-label">{t("Email")}</label>
-                    <input bind:value=email type="email" required class="form-input" autocomplete="email"/>
+                    <label class="form-label" for="register-email">{t("Email")}</label>
+                    <input id="register-email" bind:value=email type="email" required class="form-input" autocomplete="email"/>
                 </div>
                 <div>
-                    <label class="form-label">{t("Password")}</label>
-                    <input bind:value=password type="password" required minlength="8" class="form-input" autocomplete="new-password"/>
+                    <label class="form-label" for="register-password">{t("Password")}</label>
+                    <input id="register-password" bind:value=password type="password" required minlength="8" class="form-input" autocomplete="new-password"/>
                 </div>
                 <div>
-                    <label class="form-label">{t("Confirm password")}</label>
-                    <input bind:value=password_confirmation type="password" required minlength="8" class="form-input" autocomplete="new-password"/>
+                    <label class="form-label" for="register-password-confirm">{t("Confirm password")}</label>
+                    <input id="register-password-confirm" bind:value=password_confirmation type="password" required minlength="8" class="form-input" autocomplete="new-password"/>
                 </div>
                 <button type="submit" class="btn-primary w-full" disabled=move || busy.get()>
                     {t("Register")}
                 </button>
+                <div class="text-center text-sm">
+                    <A href=crate::auth::auth_link("/login", Some(&next.get_value())) attr:class="text-brand-accent hover:underline">{t("Already have an account? Log in")}</A>
+                </div>
             </form>
             <SocialButtons/>
         </div>
@@ -492,8 +520,17 @@ pub fn OAuthCallbackPage() -> impl IntoView {
             match api::get::<crate::types::AuthResponse>(&url).await {
                 Ok(resp) => {
                     auth.complete_oauth(resp);
+                    let stored_next = web_sys::window()
+                        .and_then(|w| w.local_storage().ok().flatten())
+                        .and_then(|s| {
+                            let v = s.get_item("blindall_oauth_next").ok().flatten();
+                            let _ = s.remove_item("blindall_oauth_next");
+                            v
+                        });
+                    let dest = crate::auth::safe_next(stored_next)
+                        .unwrap_or_else(|| "/".to_string());
                     let nav = navigate.get_value();
-                    nav("/", Default::default());
+                    nav(&dest, Default::default());
                 }
                 Err(e) => status.set(format!("error:{}", e.message)),
             }

@@ -14,6 +14,7 @@ pub fn PremiumPage() -> impl IntoView {
     // by an express request, the CGV wording ("en cochant la case")
     // requires a real checkbox gating the Stripe redirect.
     let consent = RwSignal::new(false);
+    let auth = crate::auth::use_auth();
     // Stripe Payment Link after_completion redirects here with
     // ?subscribed=plus|pro, show a confirmation banner.
     let query = use_query_map();
@@ -84,19 +85,34 @@ pub fn PremiumPage() -> impl IntoView {
                             }
                             .into_any();
                         }
-                        // Anonymous/guest gets /login, the
-                        // subscription needs a logged account
-                        // to attach to.
-                        let (href, external) = if url.is_empty() {
-                            ("/login".to_string(), false)
+                        // Anonymous/guest never reaches Stripe: the payment
+                        // must attach to a persistent account, so they first
+                        // create or convert one, then come back here.
+                        let member = crate::auth::is_member(auth);
+                        if member && url.is_empty() {
+                            // Stripe not configured server-side: never send
+                            // a member through a broken checkout.
+                            return view! {
+                                <span class="btn-primary cursor-not-allowed !px-5 !py-2 whitespace-nowrap opacity-40">
+                                    {t(label)}
+                                </span>
+                            }
+                            .into_any();
+                        }
+                        let (href, external, cta) = if !member && auth.ready.get() {
+                            (
+                                crate::auth::auth_link("/register", Some("/premium")),
+                                false,
+                                "Create a free account",
+                            )
                         } else {
-                            (url, true)
+                            (url, true, label)
                         };
                         view! {
                             <a href=href class="btn-primary !px-5 !py-2 whitespace-nowrap"
                                 target=external.then_some("_blank")
                                 rel=external.then_some("noopener")>
-                                {t(label)}
+                                {t(cta)}
                             </a>
                         }
                         .into_any()

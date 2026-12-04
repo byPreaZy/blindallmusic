@@ -769,10 +769,6 @@ fn HomeSidebar(
     view! {
         <aside class="w-full shrink-0 lg:w-80 xl:w-96">
             <div class="retro-panel lg:sticky lg:top-6 lg:self-start">
-                <div id="home-premium" class="scroll-mt-24 border-b border-white/10 p-4">
-                    <PlusPitchCard />
-                </div>
-
                 {move || featured.get().into_iter().map(|r| view! {
                     <div class="border-b border-white/10 p-4">
                         <p class="game-section-kicker mb-3">{t("Featured")}</p>
@@ -787,6 +783,12 @@ fn HomeSidebar(
                         <TopPlayers list=weekly.get_untracked() />
                     </div>
                 })}
+
+                // Value first, pitch second: the subscription card comes
+                // after the proof (live rooms, rankings), not before it.
+                <div id="home-premium" class="scroll-mt-24 border-b border-white/10 p-4">
+                    <PlusPitchCard />
+                </div>
 
                 <div class="p-4">
                     <p class="game-section-kicker">{t("Play")}</p>
@@ -842,6 +844,9 @@ pub fn HomePage() -> impl IntoView {
     let weekly = RwSignal::new(Vec::<Value>::new());
     let featured = RwSignal::new(Vec::<HomeRoom>::new());
     let loading = RwSignal::new(true);
+    // A failed catalog fetch must not masquerade as "no rooms available":
+    // the empty state and the network error are different messages.
+    let load_error = RwSignal::new(false);
     let filter_open_disabled = RwSignal::new(false);
 
     let logged_in = Signal::derive(move || auth.user.get().is_some_and(|u| !u.is_guest));
@@ -858,6 +863,7 @@ pub fn HomePage() -> impl IntoView {
         leptos::task::spawn_local(async move {
             match api::get::<Value>(&url).await {
                 Ok(v) => {
+                    load_error.set(false);
                     items.set(
                         v["catalog_items"]["data"]
                             .as_array()
@@ -910,7 +916,10 @@ pub fn HomePage() -> impl IntoView {
                             .unwrap_or_default(),
                     );
                 }
-                Err(e) => leptos::logging::warn!("home catalog failed {}", e.message),
+                Err(e) => {
+                    load_error.set(true);
+                    leptos::logging::warn!("home catalog failed {}", e.message);
+                }
             }
             loading.set(false);
         });
@@ -1175,6 +1184,20 @@ pub fn HomePage() -> impl IntoView {
                                                 </div>
                                             </div>
                                         }.into_any()
+                                    } else if list.is_empty() && !loading.get() && load_error.get() {
+                                        view! {
+                                            <div class="home-rooms-empty">
+                                                <p class="text-sm font-semibold text-white">
+                                                    {t("Could not load the rooms")}
+                                                </p>
+                                                <p class="mt-1 text-xs text-white/50">
+                                                    {t("Check your connection and try again.")}
+                                                </p>
+                                                <button type="button" class="game-btn-secondary mt-4 inline-flex" on:click=move |_| fetch_home()>
+                                                    {t("Retry")}
+                                                </button>
+                                            </div>
+                                        }.into_any()
                                     } else if list.is_empty() && !loading.get() {
                                         view! {
                                             <div class="home-rooms-empty">
@@ -1198,6 +1221,20 @@ pub fn HomePage() -> impl IntoView {
                                                     <A href="/rooms/create" attr:class="game-btn-secondary mt-4 inline-flex">
                                                         {t("Create my first room")}
                                                     </A>
+                                                })}
+                                                // Never leave the user at a dead end: when the catalog is
+                                                // empty, the fallback is to go play right now.
+                                                {(tab.get() != "mine" && cat_ids.get().is_empty()).then(|| view! {
+                                                    <div class="mt-4 flex flex-wrap items-center justify-center gap-2">
+                                                        <A href="/minigames" attr:class="game-btn-secondary inline-flex">
+                                                            {t("Play a mini-game meanwhile")}
+                                                        </A>
+                                                        {logged_in.get().then(|| view! {
+                                                            <A href="/rooms/create" attr:class="game-link-action inline-flex">
+                                                                {t("Create a room")}
+                                                            </A>
+                                                        })}
+                                                    </div>
                                                 })}
                                             </div>
                                         }.into_any()

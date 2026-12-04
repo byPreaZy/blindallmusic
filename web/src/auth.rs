@@ -121,7 +121,17 @@ impl Auth {
             api::store_token(None);
             user_sig.set(None);
             if let Some(win) = web_sys::window() {
-                let _ = win.location().set_href(target);
+                // Keep the page the guest was converting from as the
+                // post-auth destination, unless they already are on an
+                // auth page.
+                let here = current_path();
+                let next = if here.starts_with("/login") || here.starts_with("/register") {
+                    None
+                } else {
+                    Some(here.as_str())
+                };
+                let dest = auth_link(target, next);
+                let _ = win.location().set_href(&dest);
             }
         });
     }
@@ -137,12 +147,41 @@ pub fn require_registered(auth: Auth) {
             return;
         }
         let nav = leptos_router::hooks::use_navigate();
+        let next = current_path();
         match auth.user.get() {
-            None => nav("/login", Default::default()),
-            Some(u) if u.is_guest => nav("/", Default::default()),
+            None => nav(&auth_link("/login", Some(&next)), Default::default()),
+            // Guests register to convert their account, stats and XP are
+            // kept server-side when the bearer token belongs to a guest.
+            Some(u) if u.is_guest => nav(&auth_link("/register", Some(&next)), Default::default()),
             _ => {}
         }
     });
+}
+
+/// Validate a post-auth redirect target: internal absolute paths only,
+/// never external URLs or protocol-relative ones.
+pub fn safe_next(next: Option<String>) -> Option<String> {
+    next.filter(|p| p.starts_with('/') && !p.starts_with("//") && !p.contains(':'))
+}
+
+/// Current path plus query string, used as the post-auth destination.
+pub fn current_path() -> String {
+    let Some(w) = web_sys::window() else {
+        return "/".to_string();
+    };
+    let path = w.location().pathname().unwrap_or_else(|_| "/".to_string());
+    let search = w.location().search().unwrap_or_default();
+    format!("{path}{search}")
+}
+
+/// `/login` or `/register` href carrying the post-auth destination.
+pub fn auth_link(base: &str, next: Option<&str>) -> String {
+    match next {
+        Some(n) if n.starts_with('/') && !n.starts_with("//") && !n.contains(':') && n != "/" => {
+            format!("{}?next={}", base, String::from(js_sys::encode_uri_component(n)))
+        }
+        _ => base.to_string(),
+    }
 }
 
 /// True once the session is resolved and belongs to a registered user

@@ -662,11 +662,16 @@ pub fn Player(
                     needs_gesture.set(false);
                     play_now();
                 }
-                    class="fixed inset-x-4 bottom-6 z-[70] mx-auto flex max-w-md items-center justify-center gap-3 rounded-xl border border-brand-accent/70 bg-brand-accent px-5 py-4 text-base font-bold text-white shadow-2xl shadow-brand-accent/30">
-                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="h-6 w-6 animate-pulse">
-                        <path d="M8 5v14l11-7z"/>
-                    </svg>
-                    {t("Enable sound")}
+                    class="fixed inset-x-4 bottom-24 z-[70] mx-auto flex max-w-md flex-col items-center justify-center gap-1 rounded-xl border border-brand-accent/70 bg-brand-accent px-5 py-4 text-base font-bold text-white shadow-2xl shadow-brand-accent/30 md:bottom-6">
+                    <span class="flex items-center gap-3">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="h-6 w-6 animate-pulse">
+                            <path d="M8 5v14l11-7z"/>
+                        </svg>
+                        {t("Enable sound")}
+                    </span>
+                    <span class="text-xs font-normal text-white/85">
+                        {t("Tap to hear the music, the game keeps running")}
+                    </span>
                 </button>
                 }
             })}
