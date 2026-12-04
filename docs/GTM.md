@@ -89,7 +89,7 @@ Trafic (bars, TikTok, Discord, SEO, stores)
    → première partie (guest OK, zéro friction)
    → inscription (compte pour garder son score)
    → parties quotidiennes (daily + rooms)
-   → friction pub / envie de perks
+   → bannières house Plus / envie de perks
    → /premium → case CGV → Stripe Payment Link
    → webhook → perks actifs immédiatement
    → Customer Portal pour gestion/résiliation
@@ -269,15 +269,18 @@ visible dans le sitemap.
   Signal concurrent : Mukiz ne propose que annuel + hebdomadaire
   après ses tests A/B (le mensuel a été retiré). Si notre rétention
   mensuelle déçoit, ne pas hésiter à sauter l'étape intermédiaire.
-- **AdSense reste sur le gratuit** : monétisation indirecte des
-  non-payants, et argument Plus concret ("zéro pub").
-- **House ads tant qu'AdSense n'est pas approuvé** : le slot pub
-  affiche une bannière auto-promo Plus (le site n'attend pas
-  Google pour rendre "sans pub" tangible : le slot existe, les
-  abonnés ne le voient pas). Les vraies pubs recouvrent la
-  bannière dès que Google sert des impressions. Le lancement
-  ne doit pas attendre l'approbation : le revenu pub à cette
-  échelle est négligeable, et le trafic réel aide la review.
+- **Pas d'AdSense, définitif** : Google juge le domaine racine
+  clerely.fr non conforme et le rejet couvre tous les
+  sous-domaines, dont blindallmusic.clerely.fr. La monétisation
+  indirecte des non-payants est abandonnée : le revenu est 100 %
+  abonnements. Ne pas perdre de temps à relancer la review.
+- **House ads permanentes** : le slot pub affiche une bannière
+  auto-promo Plus pour les comptes gratuits, jamais pour les
+  abonnés. L'argument Plus "zéro pub" reste tangible : le slot
+  existe, les abonnés ne le voient pas. Le code AdSense reste en
+  place mais dormant (activé uniquement si ADSENSE_CLIENT_ID est
+  configuré, ce qui n'arrivera pas) au cas où un domaine dédié
+  changerait la donne un jour.
 - Le prix Pro à 29 € est volontairement sous le seuil "un repas"
   pour un commerce : décision facile pour un gérant de bar.
 
@@ -342,8 +345,7 @@ GROUP BY plan;
   (free/plus/pro validés, comptes de test supprimés).
 - SEO, saisonnalité, catalogue, dashboard admin : déployés.
 - Reste manuel : **1 paiement test réel 4,99 € + remboursement**
-  pour valider le tunnel Stripe de bout en bout, et vérifier le
-  statut du site dans la console AdSense.
+  pour valider le tunnel Stripe de bout en bout.
 
 **Semaines 2-6 (premiers revenus)** :
 - Outreach bars : 30 contacts (Instagram/Maps/FB), 3 démos de rooms
@@ -387,10 +389,6 @@ GROUP BY plan;
 
 - [ ] Paiement test réel 4,99 € sur `/premium` + refund Stripe,
       vérifier perks activés puis retirés.
-- [ ] Console AdSense : relancer la review du site (les pages SEO
-      server-rendered sont là depuis) puis vérifier le démarrage
-      des impressions. Non bloquant : les house ads couvrent le
-      slot en attendant.
 - [ ] Stripe dashboard : *Terms of service URL* →
       `/pages/conditions-generales-vente` (cible du checkbox CGV).
 - [ ] Pitch bar type : 1 page PDF/Notion avec screenshots + offre

@@ -59,8 +59,9 @@ d'upload (`keytool -list -v -keystore upload.keystore`) dans la même var.
 - Catégorie : Jeux → Quiz ; Contenu : PEGI 3
 - Lien politique de confidentialité (obligatoire) :
   https://blindallmusic.clerely.fr/pages/politique-confidentialite
-- Déclarer les pubs (AdSense) et les achats intégrés (Stripe s'ouvre dans
-  le navigateur externe → pas de Play Billing requis).
+- Déclarer "pas de publicité" (AdSense impossible sur le domaine, les
+  bannières house sont de l'auto-promo first-party) et les achats intégrés
+  (Stripe s'ouvre dans le navigateur externe → pas de Play Billing requis).
 
 ## iOS, PWABuilder
 

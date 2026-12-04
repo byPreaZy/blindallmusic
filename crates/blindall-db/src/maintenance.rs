@@ -28,6 +28,14 @@ pub async fn purge_old_messages(pool: &PgPool) -> Result<u64, sqlx::Error> {
         .map(|r| r.rows_affected())
 }
 
+// Privacy policy commits to 13 months max for audience measurement events.
+pub async fn purge_old_funnel_events(pool: &PgPool) -> Result<u64, sqlx::Error> {
+    sqlx::query("DELETE FROM funnel_events WHERE created_at <= now() - interval '13 months'")
+        .execute(pool)
+        .await
+        .map(|r| r.rows_affected())
+}
+
 pub async fn delete_scoreless_rounds(pool: &PgPool) -> Result<u64, sqlx::Error> {
     sqlx::query(
         "DELETE FROM rounds \
