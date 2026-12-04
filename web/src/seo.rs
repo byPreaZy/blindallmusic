@@ -12,12 +12,12 @@ const DEFAULT_META: &[(&str, &str, &str)] = &[
     ("name", "robots", "index, follow"),
     ("property", "og:title", "Blind'All Music - Quiz musicaux multijoueurs en ligne"),
     ("property", "og:description", "Des quiz musicaux multijoueurs en ligne. Teste ta culture sonore face à d'autres joueurs : Années 80, Disney, Rap, Rock, Pop, Chanson française et bien d'autres salles."),
-    ("property", "og:image", "/images/statics/screenshot.png"),
+    ("property", "og:image", "/images/statics/og-cover.jpg"),
     ("property", "og:url", ""),
     ("property", "og:locale", "fr_FR"),
     ("name", "twitter:title", "Blind'All Music - Quiz musicaux multijoueurs en ligne"),
     ("name", "twitter:description", "Des quiz musicaux multijoueurs en ligne. Teste ta culture sonore face à d'autres joueurs : Années 80, Disney, Rap, Rock, Pop et bien plus."),
-    ("name", "twitter:image", "/images/statics/screenshot.png"),
+    ("name", "twitter:image", "/images/statics/og-cover.jpg"),
 ];
 
 fn defaults() -> Vec<(String, String)> {

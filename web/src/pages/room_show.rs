@@ -105,7 +105,7 @@ fn apply_room_head(room: &RoomConfig, seo: Option<&Value>, password_protected: b
     let image = room
         .photo
         .clone()
-        .unwrap_or_else(|| "/images/statics/screenshot.png".into());
+        .unwrap_or_else(|| "/images/statics/og-cover.jpg".into());
     let image = if image.starts_with("http") || image.starts_with('/') {
         image
     } else {

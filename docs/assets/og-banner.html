@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 1200px; height: 630px; overflow: hidden; }
+  body {
+    font-family: 'Space Grotesk', sans-serif;
+    background: rgb(22, 18, 32);
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+  .glow-red {
+    position: absolute; right: -180px; top: -120px;
+    width: 720px; height: 720px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(242,75,67,0.28), transparent 62%);
+  }
+  .glow-red2 {
+    position: absolute; left: -200px; bottom: -260px;
+    width: 640px; height: 640px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(246,96,89,0.14), transparent 60%);
+  }
+  .grooves {
+    position: absolute; right: 40px; top: 50%;
+    transform: translateY(-50%);
+    width: 560px; height: 560px; border-radius: 50%;
+    background: repeating-radial-gradient(circle at 50% 50%, transparent 0 14px, rgba(242,238,230,0.05) 14px 16px);
+  }
+  .content {
+    position: relative; z-index: 2;
+    padding: 0 0 0 72px;
+    width: 760px;
+  }
+  .brand {
+    font-size: 30px; font-weight: 700;
+    letter-spacing: 0.14em;
+    color: rgb(246, 96, 89);
+    text-transform: uppercase;
+  }
+  .tagline {
+    font-size: 19px; color: rgba(242,238,230,0.6);
+    margin-top: 6px; letter-spacing: 0.04em;
+  }
+  h1 {
+    margin-top: 34px;
+    font-size: 68px; line-height: 1.04;
+    font-weight: 700; color: rgb(242,238,230);
+  }
+  h1 em { font-style: normal; color: rgb(242,75,67); }
+  .sub {
+    margin-top: 24px;
+    font-size: 24px; color: rgba(242,238,230,0.78);
+  }
+  .chips { margin-top: 36px; display: flex; flex-wrap: wrap; gap: 10px; }
+  .chip {
+    font-size: 16px; font-weight: 500;
+    letter-spacing: 0.06em; text-transform: uppercase;
+    color: rgba(242,238,230,0.85);
+    border: 1.5px solid rgba(242,238,230,0.22);
+    border-radius: 999px;
+    padding: 8px 16px;
+    background: rgba(30,25,46,0.7);
+  }
+  .chip.hot { border-color: rgba(242,75,67,0.55); color: rgb(246,96,89); }
+  .icon {
+    position: absolute; z-index: 1;
+    right: 108px; top: 50%;
+    transform: translateY(-50%) rotate(6deg);
+    width: 380px; height: 380px;
+    filter: drop-shadow(0 24px 60px rgba(242,75,67,0.35));
+  }
+  .badge {
+    position: absolute; z-index: 3;
+    right: 118px; bottom: 96px;
+    background: rgb(242,75,67);
+    color: white; font-weight: 700; font-size: 22px;
+    padding: 12px 26px; border-radius: 999px;
+    letter-spacing: 0.03em;
+    box-shadow: 0 12px 32px rgba(242,75,67,0.45);
+    transform: rotate(-3deg);
+  }
+</style>
+</head>
+<body>
+  <div class="glow-red"></div>
+  <div class="glow-red2"></div>
+  <div class="grooves"></div>
+  <img class="icon" src="../../web/public/images/statics/blindall_icon.png" alt="">
+  <div class="badge">100% gratuit</div>
+  <div class="content">
+    <div class="brand">Blind'All Music</div>
+    <div class="tagline">Branche-toi, teste-toi !</div>
+    <h1>Le blind test<br><em>multijoueur</em> en ligne</h1>
+    <div class="sub">Sans installation, directement dans le navigateur.</div>
+    <div class="chips">
+      <span class="chip hot">Années 80</span>
+      <span class="chip">Disney</span>
+      <span class="chip">Rap FR</span>
+      <span class="chip">Rock</span>
+      <span class="chip">Pop</span>
+      <span class="chip">Chanson française</span>
+    </div>
+  </div>
+</body>
+</html>

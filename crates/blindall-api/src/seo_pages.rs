@@ -16,7 +16,7 @@ use axum::{
 use serde_json::{Value, json};
 use std::fmt::Write as _;
 
-const DEFAULT_OG_IMAGE: &str = "/images/statics/screenshot.png";
+const DEFAULT_OG_IMAGE: &str = "/images/statics/og-cover.jpg";
 const SITE: &str = "Blind'All Music";
 const INDEX: &str = "index, follow";
 const NOINDEX: &str = "noindex, nofollow";
