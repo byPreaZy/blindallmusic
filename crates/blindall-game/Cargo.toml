@@ -9,6 +9,7 @@ description = "Room actors and round state machine: the game loop, driven by in-
 blindall-core = { path = "../blindall-core" }
 blindall-redis = { path = "../blindall-redis" }
 blindall-realtime = { path = "../blindall-realtime" }
+rand.workspace = true
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true

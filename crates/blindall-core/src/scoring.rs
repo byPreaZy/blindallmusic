@@ -29,6 +29,9 @@ pub struct CheckRequest {
     pub hint: Option<String>,
     pub answers: Vec<TrackAnswer>,
     pub total_track_answers: usize,
+    /// Special rounds: 2.0 on double-points rounds, 1.0 otherwise. Applied
+    /// to the final per-answer score so bonuses scale with the base.
+    pub score_multiplier: f64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -128,6 +131,9 @@ pub fn check<B: ScoreBackend>(req: &CheckRequest, backend: &mut B) -> CheckOutco
                     score += 0.5;
                     actual_speed_bonus = true;
                 }
+            }
+            if req.score_multiplier != 1.0 && score > 0.0 {
+                score *= req.score_multiplier;
             }
 
             let was_new = backend.record_track_details(
@@ -273,6 +279,7 @@ mod tests {
             hint: None,
             answers: answers(),
             total_track_answers: 2,
+            score_multiplier: 1.0,
         }
     }
 

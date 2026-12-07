@@ -1,5 +1,6 @@
 use crate::api;
 use crate::i18n::t;
+use crate::types::modifier_meta;
 use leptos::prelude::*;
 use leptos_router::components::A;
 use leptos_router::hooks::use_params_map;
@@ -145,6 +146,17 @@ pub fn RoomLivePage() -> impl IntoView {
         }
     };
 
+    let podium_cmd = move |visible: bool| {
+        let rid = room_id.get_untracked();
+        leptos::task::spawn_local(async move {
+            let _ = api::post::<Value, _>(
+                &format!("/api/v1/rooms/{rid}/podium"),
+                &serde_json::json!({"visible": visible}),
+            )
+            .await;
+        });
+    };
+
     let enable_sound = {
         let audio = audio.clone();
         move |_| {
@@ -206,9 +218,51 @@ pub fn RoomLivePage() -> impl IntoView {
                         let reveal = v.get("reveal_track").cloned();
                         let venue = v["venue_name"].as_str().unwrap_or("").to_string();
                         let can_control = v["can_control"].as_bool().unwrap_or(false);
+                        let modifier = v["round_modifier"].as_str().unwrap_or("").to_string();
+                        let podium_visible = v["podium_visible"].as_bool().unwrap_or(false);
+                        let session = v["session_standings"].as_array().cloned().unwrap_or_default();
                         let rid = room_id.get();
                         view! {
                             <div class="mx-auto max-w-6xl">
+                                {podium_visible.then(|| {
+                                    let top3: Vec<Value> = session.iter().take(3).cloned().collect();
+                                    view! {
+                                        <div class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-neutral-950/97 px-6">
+                                            <p class="text-xs font-bold uppercase tracking-[0.4em] text-amber-300/80">{t("Final results")}</p>
+                                            <h2 class="mt-2 bg-gradient-to-r from-amber-300 via-yellow-200 to-amber-300 bg-clip-text text-5xl font-black uppercase text-transparent sm:text-7xl">
+                                                {t("Podium of the night")}
+                                            </h2>
+                                            <div class="mt-12 flex w-full max-w-4xl flex-col items-center gap-5">
+                                                {top3.iter().enumerate().map(|(i, s)| {
+                                                    let (medal, size, delay, ring) = match i {
+                                                        0 => ("🥇", "text-4xl sm:text-5xl py-6", "0.15s", "border-amber-300/70 bg-amber-400/10"),
+                                                        1 => ("🥈", "text-3xl sm:text-4xl py-5", "0.4s", "border-slate-300/60 bg-slate-300/10"),
+                                                        _ => ("🥉", "text-2xl sm:text-3xl py-4", "0.65s", "border-orange-400/60 bg-orange-400/10"),
+                                                    };
+                                                    let name = s["name"].as_str().unwrap_or("").to_string();
+                                                    let score = s["score"].as_f64().unwrap_or(0.0);
+                                                    view! {
+                                                        <div class=format!("podium-row flex w-full items-center gap-5 rounded-2xl border-2 px-6 {} {}", ring, size)
+                                                            style=format!("animation-delay:{}", delay)>
+                                                            <span class="text-5xl sm:text-6xl">{medal}</span>
+                                                            <span class="flex-1 truncate font-black text-white">{name}</span>
+                                                            <span class="font-black text-teal-300">{format!("{score:.0}")}</span>
+                                                        </div>
+                                                    }
+                                                }).collect::<Vec<_>>()}
+                                            </div>
+                                            {top3.is_empty().then(|| view! {
+                                                <p class="mt-10 text-lg text-white/50">{t("No scores yet this evening.")}</p>
+                                            })}
+                                            {can_control.then(|| view! {
+                                                <button type="button" class="btn-primary mt-12"
+                                                    on:click=move |_| podium_cmd(false)>
+                                                    {t("Close the podium")}
+                                                </button>
+                                            })}
+                                        </div>
+                                    }
+                                })}
                                 // header : room name + track counter + members
                                 <div class="mb-6 flex flex-wrap items-center justify-between gap-4">
                                     <div>
@@ -262,7 +316,32 @@ pub fn RoomLivePage() -> impl IntoView {
                                             </div>
                                         }
                                     })}
+                                    {(!modifier.is_empty() && phase != "announce").then(|| {
+                                        let (emoji, title, _) = modifier_meta(&modifier);
+                                        view! {
+                                            <div class="mb-4 inline-block rounded-full border-2 border-fuchsia-400/60 bg-fuchsia-500/15 px-5 py-1.5">
+                                                <span class="text-sm font-black uppercase tracking-[0.2em] text-fuchsia-200">
+                                                    {emoji} " " {t(title)}
+                                                </span>
+                                            </div>
+                                        }
+                                    })}
                                     {match phase.as_str() {
+                                        "announce" => {
+                                            let (emoji, title, sub) = modifier_meta(&modifier);
+                                            view! {
+                                                <div class="py-8">
+                                                    <p class="animate-bounce text-6xl sm:text-7xl">{emoji}</p>
+                                                    <p class="mt-4 bg-gradient-to-r from-amber-300 via-fuchsia-300 to-teal-300 bg-clip-text text-4xl font-black uppercase tracking-wide text-transparent sm:text-6xl">
+                                                        {t(title)}
+                                                    </p>
+                                                    <p class="mt-4 text-lg font-semibold text-white/80 sm:text-2xl">{t(sub)}</p>
+                                                    <p class="mt-6 text-xs font-bold uppercase tracking-[0.3em] text-white/40">
+                                                        {t("Special round")}
+                                                    </p>
+                                                </div>
+                                            }.into_any()
+                                        }
                                         "playing" => {
                                             let hint = v["current_track"]["hint"].as_str().unwrap_or("").to_string();
                                             view! {
@@ -344,6 +423,12 @@ pub fn RoomLivePage() -> impl IntoView {
                                                     "⏭ "{t("Next track")}
                                                 </button>
                                             })}
+                                            {(!podium_visible).then(|| view! {
+                                                <button type="button" class="rounded-lg border border-amber-400/40 bg-amber-400/15 px-4 py-1.5 text-sm font-semibold text-amber-200 hover:bg-amber-400/25"
+                                                    on:click=move |_| podium_cmd(true)>
+                                                    "🏆 "{t("Podium of the night")}
+                                                </button>
+                                            })}
                                         </div>
                                     }
                                 })}
@@ -378,6 +463,31 @@ pub fn RoomLivePage() -> impl IntoView {
                                         }}
                                     </div>
 
+                                    // cumulative evening standings, compact
+                                    {(!session.is_empty()).then(|| view! {
+                                        <div class="mt-6 border-t border-white/10 pt-4">
+                                            <h3 class="mb-3 text-xs font-bold uppercase tracking-widest text-amber-300/70">
+                                                "🏆 " {t("Night standings")}
+                                            </h3>
+                                            <ol class="space-y-1.5">
+                                                {session.iter().take(3).enumerate().map(|(i, s)| {
+                                                    let medal = match i { 0 => "🥇", 1 => "🥈", _ => "🥉" };
+                                                    view! {
+                                                        <li class="flex items-center gap-3 text-sm">
+                                                            <span class="w-7 text-center">{medal}</span>
+                                                            <span class="flex-1 truncate font-semibold text-white/85">
+                                                                {s["name"].as_str().unwrap_or("").to_string()}
+                                                            </span>
+                                                            <span class="font-black text-amber-300/90">
+                                                                {s["score"].as_f64().map(|x| format!("{x:.0}")).unwrap_or_default()}
+                                                            </span>
+                                                        </li>
+                                                    }
+                                                }).collect::<Vec<_>>()}
+                                            </ol>
+                                        </div>
+                                    })}
+
                                     // join card : QR + link, bar CTA
                                     <div class="rounded-2xl border border-white/10 bg-neutral-900/80 p-6 text-center">
                                         <h2 class="mb-4 text-sm font-bold uppercase tracking-widest text-white/50">{t("Scan to buzz!")}</h2>
@@ -404,3 +514,4 @@ pub fn RoomLivePage() -> impl IntoView {
         </div>
     }
 }
+

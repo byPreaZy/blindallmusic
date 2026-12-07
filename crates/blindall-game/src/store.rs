@@ -16,6 +16,7 @@ pub struct RoomConfig {
     pub discord_webhook_url: Option<String>,
     pub venue_name: Option<String>,
     pub buzzer_mode: bool,
+    pub special_rounds: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -56,6 +57,9 @@ pub struct RoundRow {
     pub is_playing: bool,
     pub finished_at: Option<DateTime<Utc>>,
     pub current_track_started_at: Option<DateTime<Utc>>,
+    /// Special-round modifier drawn at creation (double_points / lightning
+    /// / sprint), persisted so a mid-round restart keeps coherent timing.
+    pub modifier: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -246,8 +250,13 @@ pub struct TrackDeletionNotice {
 pub trait GameStore: Send + Sync {
     async fn room_config(&self, room_id: i64) -> Result<RoomConfig>;
     async fn pick_tracks(&self, room: &RoomConfig) -> Result<Vec<i64>>;
-    async fn create_round(&self, room_id: i64, user_id: Option<i64>, tracks: &[i64])
-    -> Result<i64>;
+    async fn create_round(
+        &self,
+        room_id: i64,
+        user_id: Option<i64>,
+        tracks: &[i64],
+        modifier: Option<&str>,
+    ) -> Result<i64>;
     async fn advance_round(&self, round_id: i64, started_at: DateTime<Utc>) -> Result<()>;
     async fn mark_track_started(&self, round_id: i64, started_at: DateTime<Utc>) -> Result<()>;
     async fn finish_round(&self, round_id: i64, at: DateTime<Utc>) -> Result<()>;

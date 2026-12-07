@@ -157,6 +157,8 @@ pub struct RoomConfig {
     #[serde(default)]
     pub buzzer_mode: bool,
     #[serde(default)]
+    pub special_rounds: bool,
+    #[serde(default)]
     pub slug: Option<String>,
     #[serde(default)]
     pub url: Option<String>,
@@ -464,4 +466,27 @@ pub struct RoomEdit {
     pub room: Value,
     #[serde(default)]
     pub owned: bool,
+}
+
+/// Special-round modifier presentation: emoji + i18n keys for the dramatic
+/// announcement and the persistent round badge. Keys resolve through `t()`.
+pub fn modifier_meta(modifier: &str) -> (&'static str, &'static str, &'static str) {
+    match modifier {
+        "double_points" => (
+            "✨",
+            "DOUBLE POINTS",
+            "Every point scored this round counts twice!",
+        ),
+        "lightning" => (
+            "⚡",
+            "LIGHTNING INTRO",
+            "Only 5 seconds of each track, recognize it fast!",
+        ),
+        "sprint" => (
+            "⏩",
+            "SPRINT ROUND",
+            "Half the usual time per track, be quick!",
+        ),
+        _ => ("🎲", "SPECIAL ROUND", "This round is special!"),
+    }
 }

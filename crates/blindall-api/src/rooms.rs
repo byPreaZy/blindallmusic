@@ -724,7 +724,10 @@ pub async fn public_state(
             out["current_track"] = blindall_game::events::salon_track_started(
                 t,
                 started,
-                cfg.track_duration,
+                snapshot
+                    .as_ref()
+                    .map(|s| s.effective_track_duration)
+                    .unwrap_or(cfg.track_duration),
                 idx,
                 cfg.tracks_by_round.into(),
             );
@@ -816,12 +819,46 @@ pub async fn live_state(
         None => false,
     };
     let paused = snapshot.as_ref().map(|s| s.paused).unwrap_or(false);
+    let effective_td = snapshot
+        .as_ref()
+        .map(|s| s.effective_track_duration)
+        .unwrap_or(cfg.track_duration);
+    let round_modifier = snapshot
+        .as_ref()
+        .and_then(|s| s.round_modifier.clone());
+    let podium_visible = snapshot
+        .as_ref()
+        .map(|s| s.podium_visible)
+        .unwrap_or(false);
+
+    // Cumulative evening standings, aggregated over the rounds finished in
+    // the trailing 12 hours. Enriched with names/photos for the TV podium.
+    let session_rows = state.rooms.session_standings(id).await.unwrap_or_default();
+    let session_ids: Vec<i64> = session_rows.iter().map(|(u, _)| *u).collect();
+    let session_infos = state.store.players_info(&session_ids).await.unwrap_or_default();
+    let session_standings: Vec<Value> = session_rows
+        .into_iter()
+        .map(|(uid, total)| {
+            let info = session_infos.get(&uid);
+            json!({
+                "user_id": uid,
+                "name": info.map(|p| p.name.clone()).unwrap_or_default(),
+                "photo": info.and_then(|p| p.photo.clone()),
+                "score": total,
+            })
+        })
+        .collect();
+
     let mut phase = "idle";
     let mut out = json!({
         "room_id": id,
         "name": cfg.name,
         "venue_name": cfg.venue_name,
         "buzzer_mode": cfg.buzzer_mode,
+        "special_rounds": cfg.special_rounds,
+        "round_modifier": round_modifier,
+        "podium_visible": podium_visible,
+        "session_standings": session_standings,
         "is_playing": playing,
         "can_control": can_control,
         "member_count": count,
@@ -837,7 +874,15 @@ pub async fn live_state(
         // Never reveal answers while the host has the room paused.
         phase = "paused";
     } else if playing {
-        if let (Some(t), Some(started)) = (
+        // Special-round announcement window: the round exists but no track
+        // has started yet, the TV shows the dramatic overlay instead.
+        let announcing = round_modifier.is_some()
+            && round
+                .map(|r| r.current == 0 && r.current_track_started_at.is_none())
+                .unwrap_or(false);
+        if announcing {
+            phase = "announce";
+        } else if let (Some(t), Some(started)) = (
             snapshot.as_ref().and_then(|s| s.current_track.as_ref()),
             round.and_then(|r| r.current_track_started_at),
         ) {
@@ -852,12 +897,12 @@ pub async fn live_state(
                     out["buzz_user_id"] = json!(uid);
                 }
             }
-            if elapsed < cfg.track_duration as i64 || buzz_locked {
+            if elapsed < effective_td as i64 || buzz_locked {
                 phase = "playing";
                 out["current_track"] = blindall_game::events::salon_track_started(
                     t,
                     started,
-                    cfg.track_duration,
+                    effective_td,
                     out["current_index"].as_i64().unwrap_or(0),
                     cfg.tracks_by_round.into(),
                 );
@@ -920,6 +965,7 @@ fn room_json(r: &blindall_db::RoomRow) -> Value {
         "color": r.color,
         "venue_name": r.venue_name,
         "buzzer_mode": r.buzzer_mode,
+        "special_rounds": r.special_rounds,
         "has_password": r.has_password,
         "user_count": r.user_count,
         "deleted_at": r.deleted_at,
@@ -1202,6 +1248,8 @@ pub struct UpdateOptions {
     is_featured: Option<bool>,
     #[serde(default)]
     buzzer_mode: bool,
+    #[serde(default)]
+    special_rounds: bool,
 }
 
 pub async fn update_options(
@@ -1299,6 +1347,25 @@ pub async fn update_options(
             );
         }
     }
+    // Special rounds carry the same show value as the buzzer for hosted
+    // nights, same Pro gate.
+    if body.special_rounds {
+        let is_pro_member = user.is_administrator
+            || state
+                .subscriptions
+                .active_plan(user.id)
+                .await
+                .ok()
+                .flatten()
+                .as_deref()
+                == Some("pro");
+        if !is_pro_member {
+            return validation(
+                "special_rounds",
+                "Special rounds require a Blind'All Pro subscription.",
+            );
+        }
+    }
     let options = RoomOptions {
         password: body.password,
         has_password: body.has_password.unwrap_or(false),
@@ -1313,6 +1380,7 @@ pub async fn update_options(
         color: body.color,
         venue_name,
         buzzer_mode: body.buzzer_mode,
+        special_rounds: body.special_rounds,
         is_featured: user.is_administrator.then_some(body.is_featured).flatten(),
     };
     match state.rooms.update_options(id, &options).await {

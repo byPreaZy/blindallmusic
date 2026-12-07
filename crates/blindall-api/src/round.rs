@@ -328,6 +328,36 @@ pub async fn buzz_verdict(
     }
 }
 
+#[derive(Debug, Deserialize)]
+pub struct PodiumBody {
+    visible: bool,
+}
+
+/// Host toggles the end-of-night podium overlay on the salon TV. Pure
+/// display state, gameplay is unaffected, so idle rooms accept it too.
+pub async fn podium(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    CurrentUser(user): CurrentUser,
+    Json(body): Json<PodiumBody>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    if user.is_guest {
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(json!({"message": "guest_forbidden"})),
+        ));
+    }
+    require_room_control(&state, id, &user).await?;
+    state
+        .manager
+        .send(id, RoomCommand::SetPodium {
+            visible: body.visible,
+        })
+        .await
+        .map_err(|_| err(StatusCode::SERVICE_UNAVAILABLE, "room_unavailable"))?;
+    Ok(Json(json!({"success": true})))
+}
+
 pub async fn pause(
     State(state): State<AppState>,
     Path(id): Path<i64>,

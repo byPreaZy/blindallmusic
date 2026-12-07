@@ -387,6 +387,7 @@ async fn recover_resumes_at_next_boundary() {
         is_playing: true,
         finished_at: None,
         current_track_started_at: Some(chrono::Utc::now()),
+        modifier: None,
     });
     fx.tx
         .send(RoomCommand::Recover {
@@ -398,6 +399,7 @@ async fn recover_resumes_at_next_boundary() {
                 is_playing: true,
                 finished_at: None,
                 current_track_started_at: Some(chrono::Utc::now()),
+                modifier: None,
             },
         })
         .await
@@ -423,6 +425,7 @@ async fn recover_survives_empty_presence_during_grace() {
         is_playing: true,
         finished_at: None,
         current_track_started_at: Some(chrono::Utc::now()),
+        modifier: None,
     });
     fx.tx
         .send(RoomCommand::Recover {
@@ -434,6 +437,7 @@ async fn recover_survives_empty_presence_during_grace() {
                 is_playing: true,
                 finished_at: None,
                 current_track_started_at: Some(chrono::Utc::now()),
+                modifier: None,
             },
         })
         .await
@@ -510,4 +514,174 @@ async fn transient_probe_stalls_without_deleting_track() {
     assert_eq!(played["track"]["id"], json!(2));
     assert!(snapshot(&fx.tx).await.is_playing);
     assert!(fx.store.tracks.lock().unwrap().contains_key(&1));
+}
+
+// ---- special rounds ---------------------------------------------------------
+
+/// Fixture variant with the modifier draw forced to a fixed roll value.
+async fn spawn_fixture_roll(special: bool, roll: f64) -> Fixture {
+    let mut room = fake_room(1);
+    room.special_rounds = special;
+    let store = Arc::new(FakeGameStore::new(room.clone()));
+    {
+        let mut tracks = store.tracks.lock().unwrap();
+        tracks.insert(1, fake_track(1, "deezer"));
+        tracks.insert(2, fake_track(2, "deezer"));
+        *store.picked.lock().unwrap() = vec![1, 2];
+    }
+    let scores = Arc::new(FakeScoreStore::default());
+    let presence = Arc::new(FakePresenceStore::default());
+    presence.counts.lock().unwrap().insert(1, 2);
+    let hub = Hub::new();
+    let (mut conn, rx) = hub.connect(100);
+    hub.subscribe(
+        &mut conn,
+        &events::room_channel(1),
+        Some(json!({"user_id": 100, "name": "observer"})),
+    )
+    .await;
+    std::mem::forget(conn);
+
+    let tx = RoomActor::spawn_with_roll(
+        room,
+        store.clone(),
+        scores.clone(),
+        presence.clone(),
+        hub.clone(),
+        "/storage".to_string(),
+        Some(Box::new(move || roll)),
+    );
+    Fixture {
+        tx,
+        store,
+        scores,
+        presence,
+        _hub: hub,
+        rx,
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn lightning_round_announces_then_plays_short_tracks() {
+    let mut fx = spawn_fixture_roll(true, 0.09).await; // 0.09*12 -> 1 = lightning
+    start(&fx).await;
+
+    next_event(&mut fx.rx, "RoundStarted").await;
+    let announce = next_event(&mut fx.rx, "RoundModifierAnnounced").await;
+    assert_eq!(announce["modifier"], json!("lightning"));
+
+    // The first extract is held back by the 4s announcement window.
+    advance(Duration::from_secs(3)).await;
+    let early = drain_events(&mut fx.rx).await;
+    assert!(
+        !early.contains(&"TrackPlayed".to_string()),
+        "track must not start during the announcement: {early:?}"
+    );
+
+    advance(Duration::from_secs(2)).await; // t=5, announcement over at t=4
+    let played = next_event(&mut fx.rx, "TrackPlayed").await;
+    assert_eq!(played["track"]["id"], json!(1));
+
+    let snap = snapshot(&fx.tx).await;
+    assert_eq!(snap.effective_track_duration, 5);
+    assert_eq!(snap.round_modifier.as_deref(), Some("lightning"));
+
+    // The round row persists the modifier so a restart stays coherent.
+    let rounds = fx.store.rounds.lock().unwrap();
+    assert_eq!(rounds[&1].modifier.as_deref(), Some("lightning"));
+    drop(rounds);
+
+    // Lightning window: the track ends 5s after its start, not 30.
+    advance(Duration::from_secs(5)).await;
+    next_event(&mut fx.rx, "TrackEnded").await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn sprint_round_halves_the_window() {
+    let mut fx = spawn_fixture_roll(true, 0.2).await; // 0.2*12 -> 2 = sprint
+    start(&fx).await;
+
+    let announce = next_event(&mut fx.rx, "RoundModifierAnnounced").await;
+    assert_eq!(announce["modifier"], json!("sprint"));
+
+    advance(Duration::from_secs(5)).await;
+    next_event(&mut fx.rx, "TrackPlayed").await;
+    let snap = snapshot(&fx.tx).await;
+    assert_eq!(snap.effective_track_duration, 15); // 30/2
+}
+
+#[tokio::test(start_paused = true)]
+async fn double_points_round_doubles_scores() {
+    let mut fx = spawn_fixture_roll(true, 0.02).await; // 0.02*12 -> 0 = double
+    start(&fx).await;
+
+    let announce = next_event(&mut fx.rx, "RoundModifierAnnounced").await;
+    assert_eq!(announce["modifier"], json!("double_points"));
+
+    advance(Duration::from_secs(5)).await;
+    next_event(&mut fx.rx, "TrackPlayed").await;
+
+    let (reply, out_rx) = oneshot::channel();
+    fx.tx
+        .send(RoomCommand::CheckAnswer {
+            user_id: 5,
+            track_id: 1,
+            text: "song 1".into(),
+            client_words: vec![],
+            current_time: 2.0,
+            reply,
+        })
+        .await
+        .unwrap();
+    let outcome = timeout(Duration::from_secs(30), out_rx)
+        .await
+        .unwrap()
+        .unwrap();
+    match outcome {
+        CheckOutcome::Good {
+            answers,
+            total_score,
+            ..
+        } => {
+            // base 1.0 + 0.5 order + 0.5 speed = 2.0, doubled = 4.0
+            assert_eq!(answers[0].score, 4.0);
+            assert_eq!(total_score, 4.0);
+        }
+        other => panic!("expected Good, got {other:?}"),
+    }
+    assert_eq!(fx.scores.user_score(1, 5).await, 4.0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn special_rounds_disabled_never_draws() {
+    let mut fx = spawn_fixture_roll(false, 0.0).await; // would be double_points
+    start(&fx).await;
+
+    next_event(&mut fx.rx, "RoundStarted").await;
+    // No announcement, no holdback: the first track starts immediately.
+    let played = next_event(&mut fx.rx, "TrackPlayed").await;
+    assert_eq!(played["track"]["id"], json!(1));
+
+    let snap = snapshot(&fx.tx).await;
+    assert_eq!(snap.round_modifier, None);
+    assert_eq!(snap.effective_track_duration, 30);
+    let rounds = fx.store.rounds.lock().unwrap();
+    assert_eq!(rounds[&1].modifier, None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn podium_toggle_is_exposed_in_snapshot() {
+    let fx = spawn_fixture().await;
+    fx.tx
+        .send(RoomCommand::SetPodium { visible: true })
+        .await
+        .unwrap();
+    let snap = snapshot(&fx.tx).await;
+    assert!(snap.podium_visible);
+    fx.tx
+        .send(RoomCommand::SetPodium { visible: false })
+        .await
+        .unwrap();
+    let snap = snapshot(&fx.tx).await;
+    assert!(!snap.podium_visible);
 }

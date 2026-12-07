@@ -477,6 +477,10 @@ pub fn RoomPage() -> impl IntoView {
     // Buzzer mode: Some(payload) while a player's buzz awaits the host
     // verdict, None when the race is open. Cleared on every track change.
     let buzz_lock = RwSignal::new(Option::<Value>::None);
+    // Special rounds: the modifier of the running round (badge), and the
+    // dramatic announcement overlay while it plays.
+    let round_modifier = RwSignal::new(Option::<String>::None);
+    let modifier_announce = RwSignal::new(Option::<String>::None);
 
     // ---- view state (Show.vue layout) --------------------------------------
     // Pad/buzzer mode (TV QR code): the phone answers, the TV plays.
@@ -783,6 +787,11 @@ pub fn RoomPage() -> impl IntoView {
                 round_id.set(Some(r.id));
                 round.set(Some(r));
             }
+            round_modifier.set(None);
+            modifier_announce.set(None);
+            if let Some(td) = e["round"]["room"]["track_duration"].as_f64() {
+                room.update(|c| c.track_duration = td);
+            }
             played_tracks.set(vec![]);
             teams_podium.set(vec![]);
             round_finished.set(false);
@@ -790,6 +799,19 @@ pub fn RoomPage() -> impl IntoView {
             scores.set(HashMap::new());
             answers_by_user.set(HashMap::new());
             found_all_markers.set(vec![]);
+        });
+        on!("RoundModifierAnnounced", move |e| {
+            let m = e["modifier"].as_str().unwrap_or("").to_string();
+            if m.is_empty() {
+                return;
+            }
+            round_modifier.set(Some(m.clone()));
+            modifier_announce.set(Some(m));
+            let secs = e["duration_secs"].as_u64().unwrap_or(4);
+            leptos::task::spawn_local(async move {
+                gloo_timers::future::TimeoutFuture::new((secs as u32) * 1000).await;
+                modifier_announce.set(None);
+            });
         });
         on!("RoundFinalizing", move |_| {
             finalizing.set(true);
@@ -819,6 +841,9 @@ pub fn RoomPage() -> impl IntoView {
             }
         });
         on!("TrackPlayed", move |e| {
+            if let Some(td) = e["room"]["track_duration"].as_f64() {
+                room.update(|c| c.track_duration = td);
+            }
             let now_epoch = js_sys::Date::now() / 1000.0;
             let started_epoch = e["round"]["current_track_started_at"]
                 .as_str()
@@ -1213,11 +1238,13 @@ pub fn RoomPage() -> impl IntoView {
                                 buzz_lock=buzz_lock
                                 can_control=can_host_party
                             />
+                            <ModifierOverlay announce=modifier_announce modifier=round_modifier/>
                         }
                     }
                 >
                 <div class="room-show-root h-full min-w-0 overflow-x-hidden md:flex"
                     style="height:calc(100dvh - 3.5rem)">
+                    <ModifierOverlay announce=modifier_announce modifier=round_modifier/>
                     <div class="room-show-scroll relative min-w-0 flex-1 overflow-y-auto overflow-x-hidden p-4 md:px-12 md:py-8">
                         <article class="room-show-header flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between md:mb-6 md:gap-3">
                             <div class="flex min-w-0 items-center gap-2 sm:gap-3">
@@ -2483,5 +2510,43 @@ fn BuzzPanel(
                 }.into_any()
             }}
         </div>
+    }
+}
+
+/// Special rounds on player devices: full-screen dramatic overlay while the
+/// announcement plays, then a persistent compact pill for the round so
+/// players understand why time is short or points doubled.
+#[component]
+fn ModifierOverlay(
+    announce: RwSignal<Option<String>>,
+    modifier: RwSignal<Option<String>>,
+) -> impl IntoView {
+    view! {
+        {move || {
+            if let Some(m) = announce.get() {
+                let (emoji, title, sub) = crate::types::modifier_meta(&m);
+                view! {
+                    <div class="modifier-announce fixed inset-0 z-50 flex flex-col items-center justify-center bg-neutral-950/95 px-6">
+                        <p class="animate-bounce text-6xl sm:text-7xl">{emoji}</p>
+                        <p class="mt-4 bg-gradient-to-r from-amber-300 via-fuchsia-300 to-teal-300 bg-clip-text text-center text-3xl font-black uppercase tracking-wide text-transparent sm:text-5xl">
+                            {t(title)}
+                        </p>
+                        <p class="mt-3 text-center text-base font-semibold text-white/80 sm:text-xl">{t(sub)}</p>
+                        <p class="mt-6 text-xs font-bold uppercase tracking-[0.3em] text-white/40">{t("Special round")}</p>
+                    </div>
+                }.into_any()
+            } else if let Some(m) = modifier.get() {
+                let (emoji, title, _) = crate::types::modifier_meta(&m);
+                view! {
+                    <div class="pointer-events-none fixed left-1/2 top-2 z-40 -translate-x-1/2 rounded-full border border-fuchsia-400/50 bg-neutral-950/85 px-4 py-1.5">
+                        <span class="text-xs font-black uppercase tracking-[0.15em] text-fuchsia-200">
+                            {emoji} " " {t(title)}
+                        </span>
+                    </div>
+                }.into_any()
+            } else {
+                view! {}.into_any()
+            }
+        }}
     }
 }

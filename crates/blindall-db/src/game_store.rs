@@ -157,6 +157,7 @@ fn round_row_to_game(r: entities::Round) -> RoundRow {
         is_playing: r.is_playing,
         finished_at: r.finished_at,
         current_track_started_at: r.current_track_started_at,
+        modifier: r.modifier,
     }
 }
 
@@ -222,6 +223,7 @@ impl GameStore for DbGameStore {
             discord_webhook_url: row.discord_webhook_url,
             venue_name: row.venue_name,
             buzzer_mode: row.buzzer_mode,
+            special_rounds: row.special_rounds,
         })
     }
 
@@ -248,17 +250,19 @@ impl GameStore for DbGameStore {
         room_id: i64,
         user_id: Option<i64>,
         tracks: &[i64],
+        modifier: Option<&str>,
     ) -> Result<i64> {
         let now = Utc::now();
         let res = sqlx::query_scalar::<_, i64>(
-            "INSERT INTO rounds (room_id, user_id, tracks, \"current\", is_playing, \
-             created_at, updated_at) VALUES ($1, $2, $3, 0, true, $4, $5) RETURNING id",
+            "INSERT INTO rounds (room_id, user_id, tracks, \"current\", is_playing, modifier, \
+             created_at, updated_at) VALUES ($1, $2, $3, 0, true, $6, $4, $5) RETURNING id",
         )
         .bind(room_id)
         .bind(user_id)
         .bind(sqlx::types::Json(tracks.to_vec()))
         .bind(now)
         .bind(now)
+        .bind(modifier)
         .fetch_one(&self.pool)
         .await
         .map_err(|e| StoreError::Other(e.into()))?;

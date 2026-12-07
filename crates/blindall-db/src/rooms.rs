@@ -31,6 +31,7 @@ pub struct RoomRow {
     pub color: Option<String>,
     pub venue_name: Option<String>,
     pub buzzer_mode: bool,
+    pub special_rounds: bool,
     pub has_password: bool,
     pub user_count: i64,
     pub deleted_at: Option<chrono::DateTime<chrono::Utc>>,
@@ -67,6 +68,7 @@ pub struct RoomOptions {
     pub color: Option<String>,
     pub venue_name: Option<String>,
     pub buzzer_mode: bool,
+    pub special_rounds: bool,
     pub is_featured: Option<bool>,
 }
 
@@ -99,6 +101,7 @@ impl RoomRepo {
             color: r.get("color"),
             venue_name: r.get("venue_name"),
             buzzer_mode: r.get("buzzer_mode"),
+            special_rounds: r.try_get::<bool, _>("special_rounds").unwrap_or(false),
             has_password: r.get::<Option<String>, _>("password").is_some(),
             user_count: r.get("user_count"),
             deleted_at: r.get("deleted_at"),
@@ -108,7 +111,8 @@ impl RoomRepo {
     const COLS: &'static str = "id, user_id, name, slug, description, category_id, \
         photo_path, tracks_by_round, track_duration, pause_between_tracks, \
         pause_between_rounds, is_public, is_pro, is_random, is_active, \
-        is_chat_active, is_playing, is_autostart, is_featured, color, venue_name, buzzer_mode, password, \
+        is_chat_active, is_playing, is_autostart, is_featured, color, venue_name, buzzer_mode,\
+        special_rounds, password, \
         user_count, deleted_at";
 
     /// True when the room has a seasonal window that excludes the current
@@ -124,6 +128,22 @@ impl RoomRepo {
         .fetch_optional(&self.pool)
         .await
         .map(|o| o.unwrap_or(false))
+    }
+
+    /// Cumulative evening standings: per-user scores aggregated over the
+    /// room rounds finished in the trailing 12 hours. That window is what
+    /// "la soiree" means in practice for a hosted quiz night, two nights
+    /// in a row never overlap inside it.
+    pub async fn session_standings(&self, room_id: i64) -> Result<Vec<(i64, f64)>, sqlx::Error> {
+        sqlx::query_as::<_, (i64, f64)>(
+            "SELECT rs.user_id, SUM(rs.total_score) AS total \
+             FROM round_standings rs JOIN rounds r ON r.id = rs.round_id \
+             WHERE rs.room_id = $1 AND r.finished_at > now() - interval '12 hours' \
+             GROUP BY rs.user_id ORDER BY total DESC LIMIT 20",
+        )
+        .bind(room_id)
+        .fetch_all(&self.pool)
+        .await
     }
 
     pub async fn password_of(&self, id: i64) -> Result<Option<String>, sqlx::Error> {
@@ -243,7 +263,7 @@ impl RoomRepo {
             "UPDATE rooms SET tracks_by_round = $1, track_duration = $2, \
              pause_between_tracks = $3, pause_between_rounds = $4, \
              is_chat_active = $5, is_autostart = $6, is_random = $7, color = $8, \
-             venue_name = $10, buzzer_mode = $11, \
+             venue_name = $10, buzzer_mode = $11, special_rounds = $12, \
              is_pro = CASE WHEN $10 IS NOT NULL THEN true ELSE is_pro END \
              WHERE id = $9",
         )
@@ -258,6 +278,7 @@ impl RoomRepo {
         .bind(id)
         .bind(&o.venue_name)
         .bind(o.buzzer_mode)
+        .bind(o.special_rounds)
         .execute(&self.pool)
         .await?;
         if let Some(featured) = o.is_featured {

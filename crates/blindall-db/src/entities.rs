@@ -36,6 +36,7 @@ pub struct Room {
     pub color: Option<String>,
     pub venue_name: Option<String>,
     pub buzzer_mode: bool,
+    pub special_rounds: bool,
     pub password: Option<String>,
     pub user_count: i64,
     pub created_at: DateTime<Utc>,
@@ -69,6 +70,7 @@ impl Room {
             color: get(r, "color"),
             venue_name: get(r, "venue_name"),
             buzzer_mode: get(r, "buzzer_mode"),
+            special_rounds: r.try_get::<bool, _>("special_rounds").unwrap_or(false),
             password: get(r, "password"),
             user_count: get(r, "user_count"),
             created_at: get(r, "created_at"),
@@ -88,6 +90,7 @@ pub struct Round {
     pub is_playing: bool,
     pub finished_at: Option<DateTime<Utc>>,
     pub current_track_started_at: Option<DateTime<Utc>>,
+    pub modifier: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -106,6 +109,7 @@ impl Round {
             is_playing: get(r, "is_playing"),
             finished_at: get(r, "finished_at"),
             current_track_started_at: get(r, "current_track_started_at"),
+            modifier: r.try_get::<Option<String>, _>("modifier").ok().flatten(),
             created_at: get(r, "created_at"),
             updated_at: get(r, "updated_at"),
         }

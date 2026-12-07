@@ -126,7 +126,14 @@ async fn finalize(
         .flat_map(|h| h.iter().map(|e| e.track_id))
         .collect();
     let required = store.required_answers_per_track(&track_ids).await?;
-    let threshold = metrics::speed_bonus_threshold(room.track_duration);
+    // Speed-bonus metrics must use the modifier-adjusted window, a
+    // lightning round would otherwise mark every answer as slow.
+    let effective_td = match round_row.modifier.as_deref() {
+        Some("lightning") => room.track_duration.min(5),
+        Some("sprint") => (room.track_duration / 2).max(5),
+        _ => room.track_duration,
+    };
+    let threshold = metrics::speed_bonus_threshold(effective_td);
 
     let mut players = HashMap::new();
     for (idx, entry) in podium.iter().enumerate() {

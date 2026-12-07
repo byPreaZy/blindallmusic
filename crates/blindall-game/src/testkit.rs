@@ -62,6 +62,7 @@ impl GameStore for FakeGameStore {
         room_id: i64,
         user_id: Option<i64>,
         tracks: &[i64],
+        modifier: Option<&str>,
     ) -> Result<i64> {
         let _ = user_id;
         let mut next = self.next_round_id.lock().unwrap();
@@ -77,6 +78,7 @@ impl GameStore for FakeGameStore {
                 is_playing: true,
                 finished_at: None,
                 current_track_started_at: None,
+                modifier: modifier.map(str::to_string),
             },
         );
         Ok(id)
@@ -411,5 +413,6 @@ pub fn fake_room(id: i64) -> RoomConfig {
         discord_webhook_url: None,
         venue_name: None,
         buzzer_mode: false,
+        special_rounds: false,
     }
 }

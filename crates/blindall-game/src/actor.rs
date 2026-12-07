@@ -45,6 +45,10 @@ pub enum RoomCommand {
     UpdateConfig {
         cfg: RoomConfig,
     },
+    /// Host toggles the end-of-night podium screen on the salon TV.
+    SetPodium {
+        visible: bool,
+    },
     Snapshot {
         reply: oneshot::Sender<RoomSnapshot>,
     },
@@ -68,6 +72,12 @@ pub struct RoomSnapshot {
     pub buzz_locked: bool,
     /// Who locked the buzz, so the salon can name them on screen.
     pub buzz_user_id: Option<i64>,
+    /// Special-round modifier of the running round, if any.
+    pub round_modifier: Option<String>,
+    /// Track window after applying the modifier (lightning 5s, sprint half).
+    pub effective_track_duration: u32,
+    /// Host-triggered end-of-night podium overlay on the salon TV.
+    pub podium_visible: bool,
 }
 
 enum Phase {
@@ -94,6 +104,23 @@ enum BuzzState {
 /// the music resumes, keeping the evening moving no matter what.
 const BUZZ_VERDICT_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// Special rounds: the dramatic on-screen announcement holds the first
+/// extract back by this long.
+pub const MODIFIER_ANNOUNCE_SECS: u64 = 4;
+
+/// Maps a uniform draw in [0,1) to a modifier: the top 75% is a normal
+/// round, the remaining quarter splits evenly between the three modifiers.
+fn draw_modifier(roll: f64) -> Option<&'static str> {
+    if !(0.0..0.25).contains(&roll) {
+        return None;
+    }
+    match (roll * 12.0) as usize {
+        0 => Some("double_points"),
+        1 => Some("lightning"),
+        _ => Some("sprint"),
+    }
+}
+
 #[derive(Clone, Copy)]
 enum ResumeKind {
     Playing { remaining: Duration },
@@ -112,6 +139,9 @@ pub struct RoomActor {
     /// Players who buzzed wrong on the current track, locked out until
     /// the next one. Cleared on every track start.
     buzz_excluded: std::collections::HashSet<i64>,
+    /// Special-round draw source, random in production, fixed in tests.
+    roll: Box<dyn FnMut() -> f64 + Send + Sync>,
+    podium_visible: bool,
     store: Arc<dyn GameStore>,
     scores: Arc<dyn ScoreStore>,
     presence: Arc<dyn PresenceStore>,
@@ -130,7 +160,23 @@ impl RoomActor {
         hub: Hub,
         photo_prefix: String,
     ) -> mpsc::Sender<RoomCommand> {
+        Self::spawn_with_roll(room, store, scores, presence, hub, photo_prefix, None)
+    }
+
+    /// `forced_roll` replaces the random draw source (tests): the closure
+    /// returns a value in [0,1) mapped by `draw_modifier`.
+    pub fn spawn_with_roll(
+        room: RoomConfig,
+        store: Arc<dyn GameStore>,
+        scores: Arc<dyn ScoreStore>,
+        presence: Arc<dyn PresenceStore>,
+        hub: Hub,
+        photo_prefix: String,
+        forced_roll: Option<Box<dyn FnMut() -> f64 + Send + Sync>>,
+    ) -> mpsc::Sender<RoomCommand> {
         let (tx, rx) = mpsc::channel(256);
+        let roll: Box<dyn FnMut() -> f64 + Send + Sync> =
+            forced_roll.unwrap_or_else(|| Box::new(rand::random::<f64>));
         let mut actor = Self {
             room,
             round: None,
@@ -139,6 +185,8 @@ impl RoomActor {
             current_track: None,
             buzz: BuzzState::Idle,
             buzz_excluded: std::collections::HashSet::new(),
+            roll,
+            podium_visible: false,
             store,
             scores,
             presence,
@@ -238,6 +286,10 @@ impl RoomActor {
                 let _ = reply.send(self.on_buzz_verdict(correct).await);
             }
             RoomCommand::UpdateConfig { cfg } => self.room = cfg,
+            RoomCommand::SetPodium { visible } => {
+                self.podium_visible = visible;
+                self.broadcast_public_state().await;
+            }
             RoomCommand::Snapshot { reply } => {
                 let _ = reply.send(RoomSnapshot {
                     room_id: self.room.id,
@@ -255,6 +307,9 @@ impl RoomActor {
                         BuzzState::Locked { user_id, .. } => Some(user_id),
                         _ => None,
                     },
+                    round_modifier: self.round.as_ref().and_then(|r| r.modifier.clone()),
+                    effective_track_duration: self.effective_track_duration(),
+                    podium_visible: self.podium_visible,
                 });
             }
             RoomCommand::Recover { round } => self.recover(round),
@@ -271,6 +326,22 @@ impl RoomActor {
                 r.tracks[..end].to_vec()
             })
             .unwrap_or_default()
+    }
+
+    /// Track window after applying the running round's modifier.
+    fn effective_track_duration(&self) -> u32 {
+        match self.round.as_ref().and_then(|r| r.modifier.as_deref()) {
+            Some("lightning") => self.room.track_duration.min(5),
+            Some("sprint") => (self.room.track_duration / 2).max(5),
+            _ => self.room.track_duration,
+        }
+    }
+
+    fn score_multiplier(&self) -> f64 {
+        match self.round.as_ref().and_then(|r| r.modifier.as_deref()) {
+            Some("double_points") => 2.0,
+            _ => 1.0,
+        }
     }
 
     // ---- round lifecycle -------------------------------------------------
@@ -307,13 +378,21 @@ impl RoomActor {
             }
         };
 
+        // Special rounds: ~1 in 4 rounds draw a modifier, persisted on the
+        // round row so a mid-round server restart keeps coherent timing.
+        let modifier = if self.room.special_rounds && !tracks.is_empty() {
+            draw_modifier((self.roll)())
+        } else {
+            None
+        };
+
         let round_id = if let Some(r) = &self.round {
             if r.tracks.is_empty() && r.finished_at.is_none() {
                 r.id // PHP reuses an empty round row if present
             } else {
                 match self
                     .store
-                    .create_round(self.room.id, user_id, &tracks)
+                    .create_round(self.room.id, user_id, &tracks, modifier)
                     .await
                 {
                     Ok(id) => id,
@@ -327,7 +406,7 @@ impl RoomActor {
         } else {
             match self
                 .store
-                .create_round(self.room.id, user_id, &tracks)
+                .create_round(self.room.id, user_id, &tracks, modifier)
                 .await
             {
                 Ok(id) => id,
@@ -350,6 +429,7 @@ impl RoomActor {
                 is_playing: false,
                 finished_at: Some(Utc::now()),
                 current_track_started_at: None,
+                modifier: None,
             });
             let room_v = self.room_payload().await;
             self.broadcast(
@@ -372,6 +452,7 @@ impl RoomActor {
             is_playing: true,
             finished_at: None,
             current_track_started_at: None,
+            modifier: modifier.map(str::to_string),
         });
 
         let room_v = self.room_payload().await;
@@ -382,7 +463,24 @@ impl RoomActor {
         .await;
         self.broadcast_public_state().await;
 
-        self.play_next_track().await;
+        if let Some(m) = modifier {
+            // Dramatic pause: the TV and the pads announce the special round
+            // for a few seconds before the first extract starts.
+            let payload = json!({
+                "room_id": self.room.id,
+                "round_id": round_id,
+                "modifier": m,
+                "duration_secs": MODIFIER_ANNOUNCE_SECS,
+            });
+            self.broadcast("RoundModifierAnnounced", payload.clone()).await;
+            self.broadcast_public("SalonModifierAnnounced", payload).await;
+            self.phase = Phase::InterTrack {
+                next_at: Instant::now() + Duration::from_secs(MODIFIER_ANNOUNCE_SECS),
+            };
+            self.arm_timer();
+        } else {
+            self.play_next_track().await;
+        }
     }
 
     async fn play_next_track(&mut self) {
@@ -498,7 +596,7 @@ impl RoomActor {
                 events::salon_track_started(
                     &track,
                     Utc::now(),
-                    self.room.track_duration,
+                    self.effective_track_duration(),
                     idx,
                     total,
                 ),
@@ -513,7 +611,8 @@ impl RoomActor {
                 self.buzz = BuzzState::Idle;
             }
             self.phase = Phase::Playing {
-                ends_at: started_instant + Duration::from_secs(self.room.track_duration as u64),
+                ends_at: started_instant
+                    + Duration::from_secs(self.effective_track_duration() as u64),
             };
             self.arm_timer();
             return;
@@ -806,7 +905,8 @@ impl RoomActor {
         // Score exactly like typed input at the buzz moment would have:
         // per-answer base value, order bonus for the first three finders,
         // speed bonus in the first 18% of the track window.
-        let speed_bonus = elapsed < self.room.track_duration as f64 * 0.18;
+        let speed_bonus = elapsed < self.effective_track_duration() as f64 * 0.18;
+        let multiplier = self.score_multiplier();
         let already = self
             .scores
             .found_answer_ids(round_id, user_id, track.id)
@@ -829,6 +929,9 @@ impl RoomActor {
                 if speed_bonus {
                     score += 0.5;
                 }
+            }
+            if multiplier != 1.0 && score > 0.0 {
+                score *= multiplier;
             }
             let record = TrackRecord {
                 track_id: track.id,
@@ -901,7 +1004,8 @@ impl RoomActor {
         let total_answers = answers.len();
         let round_id = round.id;
         let room_id = self.room.id;
-        let track_duration = self.room.track_duration;
+        let track_duration = self.effective_track_duration();
+        let score_multiplier = self.score_multiplier();
 
         let req = CheckRequest {
             user_id,
@@ -913,6 +1017,7 @@ impl RoomActor {
             hint,
             answers,
             total_track_answers: total_answers,
+            score_multiplier,
         };
 
         let backend = RedisBackend {
@@ -1031,7 +1136,9 @@ impl RoomActor {
     async fn room_payload(&self) -> Value {
         json!({
             "id": self.room.id,
-            "track_duration": self.room.track_duration,
+            "track_duration": self.effective_track_duration(),
+            "base_track_duration": self.room.track_duration,
+            "round_modifier": self.round.as_ref().and_then(|r| r.modifier.clone()),
             "pause_between_tracks": self.room.pause_between_tracks,
             "pause_between_rounds": self.room.pause_between_rounds,
             "tracks_by_round": self.room.tracks_by_round,

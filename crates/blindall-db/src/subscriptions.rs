@@ -357,13 +357,15 @@ impl SubscriptionRepo {
         matches!(status, "active" | "trialing" | "past_due")
     }
 
-    /// Subscription ended -> drop venue branding on rooms the user owns.
-    /// Only strips rooms that were actually branded (venue_name set) so an
-    /// admin-flagged pro room without a venue is left alone.
+    /// Subscription ended -> drop venue branding and hosted-night modes on
+    /// rooms the user owns. Only strips rooms that actually used a Pro perk
+    /// so an admin-flagged pro room without one is left alone.
     pub async fn strip_venue_perks(&self, user_id: i64) -> Result<u64, sqlx::Error> {
         Ok(sqlx::query(
-            "UPDATE rooms SET is_pro = false, venue_name = NULL \
-             WHERE user_id = $1 AND venue_name IS NOT NULL",
+            "UPDATE rooms SET is_pro = false, venue_name = NULL, \
+             buzzer_mode = false, special_rounds = false \
+             WHERE user_id = $1 \
+             AND (venue_name IS NOT NULL OR buzzer_mode OR special_rounds)",
         )
         .bind(user_id)
         .execute(&self.pool)

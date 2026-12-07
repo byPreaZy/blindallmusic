@@ -283,6 +283,8 @@ pub fn RoomEditPage() -> impl IntoView {
     let active = RwSignal::new(true);
     let color = RwSignal::new(String::new());
     let venue_name = RwSignal::new(String::new());
+    let buzzer = RwSignal::new(false);
+    let special = RwSignal::new(false);
     let has_password = RwSignal::new(false);
     let password = RwSignal::new(String::new());
     let attach_id = RwSignal::new(0i64);
@@ -327,6 +329,8 @@ pub fn RoomEditPage() -> impl IntoView {
                 active.set(r["is_active"].as_bool().unwrap_or(true));
                 color.set(r["color"].as_str().unwrap_or_default().to_string());
                 venue_name.set(r["venue_name"].as_str().unwrap_or_default().to_string());
+                buzzer.set(r["buzzer_mode"].as_bool().unwrap_or(false));
+                special.set(r["special_rounds"].as_bool().unwrap_or(false));
                 has_password.set(r["has_password"].as_bool().unwrap_or(false));
                 photo_path.set(r["photo_path"].as_str().map(str::to_string));
                 mods.set(
@@ -402,6 +406,8 @@ pub fn RoomEditPage() -> impl IntoView {
                     "is_active": active.get_untracked(),
                     "color": color.get_untracked(),
                     "venue_name": venue_name.get_untracked(),
+                    "buzzer_mode": buzzer.get_untracked(),
+                    "special_rounds": special.get_untracked(),
                 }),
             )
             .await
@@ -644,6 +650,37 @@ pub fn RoomEditPage() -> impl IntoView {
                                     view! {
                                         <div class="max-w-md rounded-lg border border-purple-500/25 bg-purple-500/5 px-3 py-2 text-sm text-white/50">
                                             "🏢 " {t("Venue branding is a Pro feature, for bars & events.")}
+                                            " "
+                                            <A href="/premium" attr:class="text-purple-300 underline underline-offset-2">{"Pro"}</A>
+                                        </div>
+                                    }.into_any()
+                                }
+                            }}
+                        </div>
+                        <div class="rounded-lg border border-white/10 bg-surface-base/40 p-4">
+                            <p class="mb-1 text-xs font-bold uppercase tracking-widest text-white/50">{t("Hosted quiz night")}</p>
+                            <p class="mb-3 text-xs text-white/40">{t("For bar & event nights animated on a TV screen.")}</p>
+                            {move || {
+                                let pro = crate::auth::use_auth().user.get().map(|u| {
+                                    u.plan.as_deref() == Some("pro") || u.is_administrator
+                                }).unwrap_or(false);
+                                if pro {
+                                    view! {
+                                        <div class="flex flex-wrap gap-5 text-sm text-white/70">
+                                            <label class="flex items-center gap-2" title=t("Players buzz instead of typing, you validate the oral answer")>
+                                                <input type="checkbox" prop:checked=buzzer on:change=move |ev| buzzer.set(event_target_checked(&ev))/>
+                                                "🚨 " {t("Buzzer mode")}
+                                            </label>
+                                            <label class="flex items-center gap-2" title=t("~1 round in 4: double points, lightning intro or sprint, announced on the TV")>
+                                                <input type="checkbox" prop:checked=special on:change=move |ev| special.set(event_target_checked(&ev))/>
+                                                "🎲 " {t("Special rounds")}
+                                            </label>
+                                        </div>
+                                    }.into_any()
+                                } else {
+                                    view! {
+                                        <div class="rounded-lg border border-purple-500/25 bg-purple-500/5 px-3 py-2 text-sm text-white/50">
+                                            "🚨🎲 " {t("Buzzer mode and special rounds are Pro features, for bars & events.")}
                                             " "
                                             <A href="/premium" attr:class="text-purple-300 underline underline-offset-2">{"Pro"}</A>
                                         </div>

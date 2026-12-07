@@ -1903,3 +1903,25 @@ body {
     height: 3.5rem;
   }
 }
+
+/* Special rounds + podium: dramatic TV animations. */
+@keyframes podium-row-in {
+  0% { opacity: 0; transform: translateY(30px) scale(0.92); }
+  60% { opacity: 1; transform: translateY(-4px) scale(1.02); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.podium-row {
+  opacity: 0;
+  animation: podium-row-in 0.7s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes modifier-announce-pop {
+  0% { opacity: 0; transform: scale(0.6); }
+  60% { opacity: 1; transform: scale(1.06); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+.modifier-announce {
+  animation: modifier-announce-pop 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
