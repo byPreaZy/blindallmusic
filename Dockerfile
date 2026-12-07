@@ -27,6 +27,11 @@ COPY web/package.json web/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY web/ ./
 
+# BuildKit COPY zeroes mtimes, which makes cargo fingerprinting believe
+# cached artifacts in the target/ cache mount are up to date even when the
+# sources changed. Refreshing mtimes forces a correct rebuild.
+RUN find src -type f -exec touch {} +
+
 # trunk self-installs wasm-bindgen-cli + wasm-opt under /root/.cache/trunk.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/build/target \
