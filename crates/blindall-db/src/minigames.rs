@@ -288,6 +288,23 @@ impl MinigameRepo {
                 break;
             }
         }
+        // Heardle-style curation: half the candidate budget goes to
+        // exposure-weighted picks so questions favor music players have
+        // actually been exposed to, the uniform picks below keep discovery
+        // alive and cover the cold-start case.
+        for _ in 0..MAX_RESOLVE_TRIES {
+            if candidates.len() >= MAX_RESOLVE_TRIES / 2 + 1 {
+                break;
+            }
+            if let Some(c) = self
+                .pick_one_weighted(answer_type_id, require_artwork)
+                .await?
+            {
+                if seen_ids.insert(c.0) {
+                    candidates.push(c);
+                }
+            }
+        }
         // Uniform fallback (the deterministic smallest-id fallback used to
         // over-represent old tracks) to fill the candidate budget.
         for _ in 0..MAX_RESOLVE_TRIES {
@@ -356,6 +373,45 @@ impl MinigameRepo {
         sqlx::query(&sql)
             .bind(answer_type_id)
             .bind(from_id)
+            .fetch_optional(&self.pool)
+            .await
+            .map(|o| {
+                o.map(|r| {
+                    (
+                        r.get("id"),
+                        r.get("playlist_id"),
+                        r.get("provider"),
+                        r.get("provider_id"),
+                        r.get("preview_url"),
+                        r.get("artwork_url"),
+                    )
+                })
+            })
+    }
+
+    /// Exposure-weighted pick: tracks already played in rooms are drawn
+    /// proportionally to how much players have been exposed to them
+    /// (round_standings.tracks_history), unplayed tracks keep weight 1 so
+    /// discovery never dies. Uses the Efraimidis-Spirakis key
+    /// power(random(), 1/w), ordering DESC picks the weighted winner in a
+    /// single scan. With an empty play history every weight is 1 and the
+    /// draw degrades to uniform, same as the fallback.
+    async fn pick_one_weighted(
+        &self,
+        answer_type_id: i64,
+        require_artwork: bool,
+    ) -> Result<Option<TrackCandidate>, sqlx::Error> {
+        let sql = format!(
+            "WITH plays AS (                SELECT (h.value->>'track_id')::bigint AS tid, COUNT(*) AS n                FROM round_standings rs, jsonb_array_elements(rs.tracks_history) h                GROUP BY 1              )              SELECT t.id, t.playlist_id, t.provider, t.provider_id, t.preview_url, t.artwork_url              FROM tracks t              JOIN playlists p ON p.id = t.playlist_id AND p.is_public = true              JOIN track_answers ta ON ta.track_id = t.id AND ta.answer_type_id = $1              LEFT JOIN plays pl ON pl.tid = t.id              WHERE t.provider NOT IN ('youtube','audius')              AND (t.preview_url IS NOT NULL                   OR t.provider IN ('spotify','itunes','deezer'))              {} {} ORDER BY power(random(), 1.0 / (COALESCE(pl.n, 0) + 1)) DESC LIMIT 1",
+            if require_artwork {
+                "AND t.artwork_url IS NOT NULL AND t.artwork_url ~ '^https?://'"
+            } else {
+                ""
+            },
+            generic_filter(answer_type_id),
+        );
+        sqlx::query(&sql)
+            .bind(answer_type_id)
             .fetch_optional(&self.pool)
             .await
             .map(|o| {
@@ -1176,6 +1232,23 @@ impl MinigameRepo {
         .bind(today)
         .fetch_one(&self.pool)
         .await
+    }
+
+    /// Sequential daily number for social sharing ("Daily #47"), counted
+    /// in calendar days since the first generated set of this game type so
+    /// the numbering stays stable even on days nobody played.
+    pub async fn daily_number(
+        &self,
+        game_type: &str,
+        day: chrono::NaiveDate,
+    ) -> Result<i64, sqlx::Error> {
+        let first: Option<chrono::NaiveDate> = sqlx::query_scalar(
+            "SELECT MIN(day) FROM minigame_daily WHERE game_type = $1",
+        )
+        .bind(game_type)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(first.map(|f| (day - f).num_days() + 1).unwrap_or(1))
     }
 
     /// Today's leaderboard: higher score first, earlier finish wins ties.

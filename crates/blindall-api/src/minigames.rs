@@ -750,11 +750,13 @@ pub async fn daily_show(
         .ok()
         .flatten()
         .unwrap_or((0, 0, json!([])));
-    // A day counts toward the streak once every question in *that day's* set
-    // is answered, the set can be smaller than the nominal size.
+    // Presence, not completion, maintains the streak: a single answered
+    // question is enough for the day to count (Duolingo-style easing,
+    // full completion remains what the score, leaderboard and archive
+    // measure).
     let streak = state
         .minigames
-        .daily_streak(user.id, &game_type, questions.len() as i64, today)
+        .daily_streak(user.id, &game_type, 1, today)
         .await
         .unwrap_or(0);
     let leaderboard = state
@@ -762,9 +764,15 @@ pub async fn daily_show(
         .daily_leaderboard(day, &game_type, 20)
         .await
         .unwrap_or_default();
+    let number = state
+        .minigames
+        .daily_number(&game_type, day)
+        .await
+        .unwrap_or(1);
     Json(json!({
         "date": day.to_string(),
         "game_type": game_type,
+        "number": number,
         "total": questions.len(),
         "score": score,
         "answered": answered,

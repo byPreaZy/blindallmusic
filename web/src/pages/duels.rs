@@ -954,7 +954,7 @@ pub fn DailyPage() -> impl IntoView {
                 };
                 if done {
                     let streak = d["streak"].as_i64().unwrap_or(0);
-                    let date = d["date"].as_str().unwrap_or("").to_string();
+                    let number = d["number"].as_i64().unwrap_or(1);
                     let gt = daily_type.get().to_string();
                     view! {
                         <div>
@@ -974,8 +974,8 @@ pub fn DailyPage() -> impl IntoView {
                                         class="rounded-lg border border-white/15 bg-white/5 px-4 py-2 text-sm font-semibold text-white/80 transition hover:bg-white/10"
                                         on:click=move |_| {
                                             copy_clipboard(
-                                                format!("Blind'All, {} {} {}\n{} {}\n{}\n{}/daily",
-                                                    t("Daily challenge"), t(game_name(&gt)), date,
+                                                format!("Blind'All {} #{}\n{} {}\n{}\n{}/daily",
+                                                    t(game_name(&gt)), number,
                                                     score.get_untracked(), t("pts"),
                                                     answers_grid(&marks.get_untracked()),
                                                     site_origin()),
@@ -984,6 +984,7 @@ pub fn DailyPage() -> impl IntoView {
                                         {move || if copied.get() { t("Copied!") } else { t("Share result") }}
                                     </button>
                                 </div>
+                                <crate::components::push_optin::PushOptin/>
                             </div>
                             {leaderboard}
                         </div>

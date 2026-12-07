@@ -70,6 +70,10 @@ pub fn set_title_key(key: &str) {
 
 fn en<'a>(key: &'a str) -> &'a str {
     match key {
+        "Never lose your streak" => "Never lose your streak",
+        "Get one reminder when your daily is waiting. Nothing more." => "Get one reminder when your daily is waiting. Nothing more.",
+        "Enable notifications" => "Enable notifications",
+        "Daily reminders on" => "Daily reminders on",
         " or " => " or ",
         "1 point = 1 XP" => "1 point = 1 XP",
         "10 XP per day" => "10 XP per day",
@@ -1680,6 +1684,10 @@ fn en<'a>(key: &'a str) -> &'a str {
 
 fn es<'a>(key: &'a str) -> &'a str {
     match key {
+        "Never lose your streak" => "No pierdas nunca tu racha",
+        "Get one reminder when your daily is waiting. Nothing more." => "Un recordatorio cuando tu daily te espera. Nada mas.",
+        "Enable notifications" => "Activar las notificaciones",
+        "Daily reminders on" => "Recordatorios diarios activados",
         " or " => " o ",
         "1 point = 1 XP" => "1 punto = 1 XP",
         "10 XP per day" => "10 XP por día",
@@ -3490,6 +3498,10 @@ fn es<'a>(key: &'a str) -> &'a str {
 
 fn fr<'a>(key: &'a str) -> &'a str {
     match key {
+        "Never lose your streak" => "Ne perds jamais ta série",
+        "Get one reminder when your daily is waiting. Nothing more." => "Un seul rappel quand ton daily t'attend. Rien de plus.",
+        "Enable notifications" => "Activer les notifications",
+        "Daily reminders on" => "Rappels quotidiens activés",
         " or " => " ou ",
         "1 point = 1 XP" => "1 point = 1 XP",
         "10 XP per day" => "10 XP par jour",
