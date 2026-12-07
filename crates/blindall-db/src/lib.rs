@@ -398,8 +398,33 @@ pub async fn migrate(pool: &sqlx::postgres::PgPool) -> anyhow::Result<()> {
 }
 
 pub async fn seed_demo(pool: &sqlx::postgres::PgPool) -> anyhow::Result<()> {
-    sqlx::raw_sql(include_str!("../../../migrations/0003_demo_data.sql"))
-        .execute(pool)
-        .await?;
+    // The seed contains an e2e admin account whose password is documented in
+    // this public repository. Demo content (rooms, playlists, the passwordless
+    // demo owner) is safe anywhere; the admin must never reach a production
+    // database, even if SEED_DEMO gets flipped on by mistake.
+    let is_prod = std::env::var("APP_ENV")
+        .map(|v| v.eq_ignore_ascii_case("production") || v.eq_ignore_ascii_case("prod"))
+        .unwrap_or(false);
+    let sql = include_str!("../../../migrations/0003_demo_data.sql");
+    if is_prod {
+        // Split at the admin INSERT: everything before it is the demo owner,
+        // everything after it is content that references only the demo owner.
+        // The admin block is a single INSERT terminated by the first ";".
+        let marker = "INSERT INTO users (name, email, password, elo, is_administrator";
+        if let Some(start) = sql.find(marker) {
+            // Rewind to the start of the comment introducing the admin block.
+            let comment_start = sql[..start].rfind("-- Admin de test").unwrap_or(start);
+            if let Some(end) = sql[start..].find(';').map(|i| start + i + 1) {
+                let stripped = format!("{}{}", &sql[..comment_start], &sql[end..]);
+                sqlx::raw_sql(&stripped).execute(pool).await?;
+                return Ok(());
+            }
+        }
+        // Fail closed: if the seed file changed shape and we can no longer
+        // prove the admin block is stripped, refuse to seed in production
+        // rather than risk shipping a documented-password admin account.
+        anyhow::bail!("seed_demo refused in production: e2e admin block not found in 0003_demo_data.sql");
+    }
+    sqlx::raw_sql(sql).execute(pool).await?;
     Ok(())
 }
