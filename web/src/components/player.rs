@@ -118,7 +118,8 @@ fn install_wake_lock() -> Option<SendWrapper<Rc<dyn Fn()>>> {
 #[component]
 pub fn Player(
     track: RwSignal<Option<Track>>,
-    track_duration: f64,
+    #[prop(into)]
+    track_duration: Signal<f64>,
     start_offset: RwSignal<f64>,
     next_track_at: RwSignal<Option<String>>,
     next_audio_url: RwSignal<Option<(i64, String)>>,
@@ -165,7 +166,7 @@ pub fn Player(
                                 let t = a.current_time();
                                 let _ = current_time.try_set(t);
                                 let _ = percent.try_set(
-                                    (100.0 / track_duration * (t + 0.25)).min(100.0).round(),
+                                    (100.0 / track_duration.get() * (t + 0.25)).min(100.0).round(),
                                 );
                             }
                         });
@@ -236,11 +237,11 @@ pub fn Player(
             };
             a.set_muted(false);
             a.set_volume(volume.get_untracked());
-            let start = pending_target(&pending_start).min(track_duration);
+            let start = pending_target(&pending_start).min(track_duration.get());
             if start > 0.0 {
                 a.set_current_time(start);
                 current_time.set(start);
-                percent.set((100.0 / track_duration * (start + 0.25)).min(100.0).round());
+                percent.set((100.0 / track_duration.get() * (start + 0.25)).min(100.0).round());
             }
             let promise = a.play();
             match promise {
@@ -259,7 +260,7 @@ pub fn Player(
                                     let pending_start = pending_start.clone();
                                     gloo_timers::callback::Timeout::new(50, move || {
                                         let target =
-                                            pending_target(&pending_start).min(track_duration);
+                                            pending_target(&pending_start).min(track_duration.get());
                                         let diff = (a2.current_time() - target).abs();
                                         if diff > 0.2 {
                                             a2.set_current_time(target);
@@ -471,10 +472,10 @@ pub fn Player(
         let pending_start = pending_start.clone();
         let iv = SendWrapper::new(gloo_timers::callback::Interval::new(250, move || {
             if pending_start.borrow().is_some() && !is_playing.get_untracked() {
-                let t = pending_target(&pending_start).min(track_duration);
+                let t = pending_target(&pending_start).min(track_duration.get());
                 let _ = current_time.try_set(t);
                 let _ = percent.try_set(
-                    (100.0 / track_duration * (t + 0.25)).min(100.0).round(),
+                    (100.0 / track_duration.get() * (t + 0.25)).min(100.0).round(),
                 );
             }
         }));
@@ -580,7 +581,7 @@ pub fn Player(
                     each=move || found_all.get()
                     key=|u: &Value| u["id"].as_i64().unwrap_or_default()
                     children=move |u: Value| {
-                        let pct = (100.0 / track_duration.max(1.0)
+                        let pct = (100.0 / track_duration.get().max(1.0)
                             * u["time"].as_f64().unwrap_or(0.0))
                         .max(6.0)
                         .min(94.0);

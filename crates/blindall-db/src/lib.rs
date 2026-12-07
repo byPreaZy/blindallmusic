@@ -396,6 +396,13 @@ fn migrations() -> sqlx::migrate::Migrator {
             include_str!("../../../migrations/0048_room_buzzer_mode.sql").into(),
             false,
         ),
+        sqlx::migrate::Migration::new(
+            49,
+            "special_rounds".into(),
+            sqlx::migrate::MigrationType::Simple,
+            include_str!("../../../migrations/0049_special_rounds.sql").into(),
+            false,
+        ),
     ];
 
     sqlx::migrate::Migrator {

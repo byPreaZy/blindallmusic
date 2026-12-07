@@ -1311,7 +1311,7 @@ pub fn RoomPage() -> impl IntoView {
                         <div class="room-show-player mb-2 min-w-0 md:mb-8">
                             <Player
                                 track=track
-                                track_duration=room.get_untracked().track_duration.max(1.0)
+                                track_duration=move || room.get().track_duration.max(1.0)
                                 start_offset=start_offset
                                 next_track_at=next_track_at
                                 next_audio_url=next_audio_url
