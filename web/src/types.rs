@@ -155,6 +155,8 @@ pub struct RoomConfig {
     #[serde(default)]
     pub can_edit: bool,
     #[serde(default)]
+    pub buzzer_mode: bool,
+    #[serde(default)]
     pub slug: Option<String>,
     #[serde(default)]
     pub url: Option<String>,

@@ -389,6 +389,13 @@ fn migrations() -> sqlx::migrate::Migrator {
             include_str!("../../../migrations/0047_push_subscriptions.sql").into(),
             false,
         ),
+        sqlx::migrate::Migration::new(
+            48,
+            "room_buzzer_mode".into(),
+            sqlx::migrate::MigrationType::Simple,
+            include_str!("../../../migrations/0048_room_buzzer_mode.sql").into(),
+            false,
+        ),
     ];
 
     sqlx::migrate::Migrator {

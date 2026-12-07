@@ -15,6 +15,7 @@ pub struct RoomConfig {
     pub is_random: bool,
     pub discord_webhook_url: Option<String>,
     pub venue_name: Option<String>,
+    pub buzzer_mode: bool,
 }
 
 #[derive(Debug, Clone)]

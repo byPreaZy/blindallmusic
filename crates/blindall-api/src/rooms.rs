@@ -821,6 +821,7 @@ pub async fn live_state(
         "room_id": id,
         "name": cfg.name,
         "venue_name": cfg.venue_name,
+        "buzzer_mode": cfg.buzzer_mode,
         "is_playing": playing,
         "can_control": can_control,
         "member_count": count,
@@ -841,7 +842,17 @@ pub async fn live_state(
             round.and_then(|r| r.current_track_started_at),
         ) {
             let elapsed = (chrono::Utc::now() - started).num_seconds();
-            if elapsed < cfg.track_duration as i64 {
+            let buzz_locked = snapshot
+                .as_ref()
+                .map(|s| s.buzz_locked)
+                .unwrap_or(false);
+            if buzz_locked {
+                out["buzz_locked"] = json!(true);
+                if let Some(uid) = snapshot.as_ref().and_then(|s| s.buzz_user_id) {
+                    out["buzz_user_id"] = json!(uid);
+                }
+            }
+            if elapsed < cfg.track_duration as i64 || buzz_locked {
                 phase = "playing";
                 out["current_track"] = blindall_game::events::salon_track_started(
                     t,
@@ -908,6 +919,7 @@ fn room_json(r: &blindall_db::RoomRow) -> Value {
         "is_featured": r.is_featured,
         "color": r.color,
         "venue_name": r.venue_name,
+        "buzzer_mode": r.buzzer_mode,
         "has_password": r.has_password,
         "user_count": r.user_count,
         "deleted_at": r.deleted_at,
@@ -1188,6 +1200,8 @@ pub struct UpdateOptions {
     color: Option<String>,
     venue_name: Option<String>,
     is_featured: Option<bool>,
+    #[serde(default)]
+    buzzer_mode: bool,
 }
 
 pub async fn update_options(
@@ -1266,6 +1280,25 @@ pub async fn update_options(
             );
         }
     }
+    // Buzzer mode is a Pro feature like venue branding: it is the
+    // animation style that sells quiz nights to bars.
+    if body.buzzer_mode {
+        let is_pro_member = user.is_administrator
+            || state
+                .subscriptions
+                .active_plan(user.id)
+                .await
+                .ok()
+                .flatten()
+                .as_deref()
+                == Some("pro");
+        if !is_pro_member {
+            return validation(
+                "buzzer_mode",
+                "Buzzer mode requires a Blind'All Pro subscription.",
+            );
+        }
+    }
     let options = RoomOptions {
         password: body.password,
         has_password: body.has_password.unwrap_or(false),
@@ -1279,6 +1312,7 @@ pub async fn update_options(
         is_active: body.is_active,
         color: body.color,
         venue_name,
+        buzzer_mode: body.buzzer_mode,
         is_featured: user.is_administrator.then_some(body.is_featured).flatten(),
     };
     match state.rooms.update_options(id, &options).await {

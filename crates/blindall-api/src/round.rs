@@ -259,6 +259,75 @@ async fn require_room_control(
     Ok(())
 }
 
+#[derive(Debug, Deserialize)]
+pub struct BuzzVerdictBody {
+    correct: bool,
+}
+
+/// Player buzz: first come first served, the actor decides atomically.
+/// Guests welcome, in a bar nobody wants to register to hit a buzzer.
+pub async fn buzz(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    user: CurrentUser,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    if !participates(&state, id, user.id()).await {
+        return Err(err(StatusCode::FORBIDDEN, "room_access_required"));
+    }
+    let (reply, rx) = tokio::sync::oneshot::channel();
+    state
+        .manager
+        .send(id, RoomCommand::Buzz {
+            user_id: user.id(),
+            reply,
+        })
+        .await
+        .map_err(|_| err(StatusCode::SERVICE_UNAVAILABLE, "room_unavailable"))?;
+    let accepted = rx
+        .await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "server_error"))?;
+    if accepted {
+        Ok(Json(json!({"accepted": true})))
+    } else {
+        Err(err(StatusCode::CONFLICT, "buzz_not_open"))
+    }
+}
+
+/// Host verdict on the oral answer of the locked buzzer. Correct scores
+/// the player and ends the track, wrong resumes the music with that
+/// player locked out of the current track.
+pub async fn buzz_verdict(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    CurrentUser(user): CurrentUser,
+    Json(body): Json<BuzzVerdictBody>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    if user.is_guest {
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(json!({"message": "guest_forbidden"})),
+        ));
+    }
+    require_room_control(&state, id, &user).await?;
+    let (reply, rx) = tokio::sync::oneshot::channel();
+    state
+        .manager
+        .send(id, RoomCommand::BuzzVerdict {
+            correct: body.correct,
+            reply,
+        })
+        .await
+        .map_err(|_| err(StatusCode::SERVICE_UNAVAILABLE, "room_unavailable"))?;
+    let accepted = rx
+        .await
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "server_error"))?;
+    if accepted {
+        Ok(Json(json!({"success": true})))
+    } else {
+        Err(err(StatusCode::CONFLICT, "no_locked_buzz"))
+    }
+}
+
 pub async fn pause(
     State(state): State<AppState>,
     Path(id): Path<i64>,

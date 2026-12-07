@@ -30,6 +30,7 @@ pub struct RoomRow {
     pub is_featured: bool,
     pub color: Option<String>,
     pub venue_name: Option<String>,
+    pub buzzer_mode: bool,
     pub has_password: bool,
     pub user_count: i64,
     pub deleted_at: Option<chrono::DateTime<chrono::Utc>>,
@@ -65,6 +66,7 @@ pub struct RoomOptions {
     pub is_active: Option<bool>,
     pub color: Option<String>,
     pub venue_name: Option<String>,
+    pub buzzer_mode: bool,
     pub is_featured: Option<bool>,
 }
 
@@ -96,6 +98,7 @@ impl RoomRepo {
             is_featured: r.get("is_featured"),
             color: r.get("color"),
             venue_name: r.get("venue_name"),
+            buzzer_mode: r.get("buzzer_mode"),
             has_password: r.get::<Option<String>, _>("password").is_some(),
             user_count: r.get("user_count"),
             deleted_at: r.get("deleted_at"),
@@ -105,7 +108,7 @@ impl RoomRepo {
     const COLS: &'static str = "id, user_id, name, slug, description, category_id, \
         photo_path, tracks_by_round, track_duration, pause_between_tracks, \
         pause_between_rounds, is_public, is_pro, is_random, is_active, \
-        is_chat_active, is_playing, is_autostart, is_featured, color, venue_name, password, \
+        is_chat_active, is_playing, is_autostart, is_featured, color, venue_name, buzzer_mode, password, \
         user_count, deleted_at";
 
     /// True when the room has a seasonal window that excludes the current
@@ -240,7 +243,7 @@ impl RoomRepo {
             "UPDATE rooms SET tracks_by_round = $1, track_duration = $2, \
              pause_between_tracks = $3, pause_between_rounds = $4, \
              is_chat_active = $5, is_autostart = $6, is_random = $7, color = $8, \
-             venue_name = $10, \
+             venue_name = $10, buzzer_mode = $11, \
              is_pro = CASE WHEN $10 IS NOT NULL THEN true ELSE is_pro END \
              WHERE id = $9",
         )
@@ -254,6 +257,7 @@ impl RoomRepo {
         .bind(&o.color)
         .bind(id)
         .bind(&o.venue_name)
+        .bind(o.buzzer_mode)
         .execute(&self.pool)
         .await?;
         if let Some(featured) = o.is_featured {

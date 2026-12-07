@@ -474,6 +474,9 @@ pub fn RoomPage() -> impl IntoView {
     let paused = RwSignal::new(false);
     let answers_by_user = RwSignal::new(HashMap::<i64, Vec<Value>>::new());
     let found_all_markers = RwSignal::new(Vec::<Value>::new());
+    // Buzzer mode: Some(payload) while a player's buzz awaits the host
+    // verdict, None when the race is open. Cleared on every track change.
+    let buzz_lock = RwSignal::new(Option::<Value>::None);
 
     // ---- view state (Show.vue layout) --------------------------------------
     // Pad/buzzer mode (TV QR code): the phone answers, the TV plays.
@@ -845,6 +848,7 @@ pub fn RoomPage() -> impl IntoView {
             }
             answers_by_user.set(HashMap::new());
             found_all_markers.set(vec![]);
+            buzz_lock.set(None);
         });
         on!("TrackEnded", move |e| {
             track.set(None);
@@ -892,6 +896,21 @@ pub fn RoomPage() -> impl IntoView {
                     v.push(u);
                 }
             });
+        });
+        on!("BuzzLocked", move |e| {
+            buzz_lock.set(Some(e.clone()));
+        });
+        on!("BuzzRejected", move |_| {
+            buzz_lock.set(None);
+        });
+        on!("BuzzValidated", move |e| {
+            if let Some(uid) = e["user_id"].as_i64() {
+                let total = e["total_score"].as_f64().unwrap_or(0.0);
+                scores.update(|m| {
+                    m.insert(uid, total);
+                });
+            }
+            buzz_lock.set(None);
         });
         on!("PartyQuestion", move |e| {
             party_feedback.set(None);
@@ -1191,6 +1210,8 @@ pub fn RoomPage() -> impl IntoView {
                                 paused=paused
                                 me_id=me_sig
                                 conn_label=conn_label
+                                buzz_lock=buzz_lock
+                                can_control=can_host_party
                             />
                         }
                     }
@@ -2216,6 +2237,8 @@ fn RoomPadView(
     paused: RwSignal<bool>,
     me_id: Signal<Option<i64>>,
     conn_label: Signal<String>,
+    buzz_lock: RwSignal<Option<Value>>,
+    can_control: Signal<bool>,
 ) -> impl IntoView {
     let my_score = Signal::derive(move || {
         me_id
@@ -2314,7 +2337,21 @@ fn RoomPadView(
                 </div>
 
                 <div class="flex flex-1 flex-col justify-center gap-1">
-                    <AnswerInput round=round track=track current_time=current_time.read_only() volume=volume silent=true/>
+                    {move || if room.get().buzzer_mode {
+                        view! {
+                            <BuzzPanel
+                                room=room
+                                track=track
+                                buzz_lock=buzz_lock
+                                can_control=can_control
+                                me_id=me_id
+                            />
+                        }.into_any()
+                    } else {
+                        view! {
+                            <AnswerInput round=round track=track current_time=current_time.read_only() volume=volume silent=true/>
+                        }.into_any()
+                    }}
 
                     {move || i_found_all.get().then(|| view! {
                         <p class="rounded-xl border border-teal-500/30 bg-teal-500/10 px-4 py-2.5 text-center text-sm font-bold text-teal-300">
@@ -2344,6 +2381,107 @@ fn RoomPadView(
                     </ol>
                 </div>
             </div>
+        </div>
+    }
+}
+/// Buzzer mode player surface: a single giant button while the race is
+/// open, the lockout state once someone buzzed, and the host verdict
+/// buttons when the viewer controls the room. Typed answers do not exist
+/// here, the answer is oral and the host judges it.
+#[component]
+fn BuzzPanel(
+    room: RwSignal<RoomConfig>,
+    track: RwSignal<Option<Track>>,
+    buzz_lock: RwSignal<Option<Value>>,
+    can_control: Signal<bool>,
+    me_id: Signal<Option<i64>>,
+) -> impl IntoView {
+    let busy = RwSignal::new(false);
+    let send_buzz = move |_| {
+        if busy.get_untracked() {
+            return;
+        }
+        busy.set(true);
+        let rid = room.get_untracked().id;
+        leptos::task::spawn_local(async move {
+            // A 409 here just means someone else was faster, the
+            // BuzzLocked event renders that outcome either way.
+            let _ = api::post_empty::<Value>(&format!("/api/v1/rooms/{rid}/buzz")).await;
+            busy.set(false);
+        });
+    };
+    let verdict = move |correct: bool| {
+        let rid = room.get_untracked().id;
+        leptos::task::spawn_local(async move {
+            let _ = api::post::<Value, _>(
+                &format!("/api/v1/rooms/{rid}/buzz/verdict"),
+                &json!({"correct": correct}),
+            )
+            .await;
+        });
+    };
+
+    view! {
+        <div class="flex flex-col items-center gap-3">
+            {move || {
+                let lock = buzz_lock.get();
+                if let Some(l) = lock {
+                    let uid = l["user_id"].as_i64().unwrap_or(0);
+                    let name = l["name"].as_str().unwrap_or("").to_string();
+                    let is_me = me_id.get() == Some(uid);
+                    let ctrl = can_control.get();
+                    return view! {
+                        <div class="flex w-full flex-col items-center gap-3">
+                            {if is_me {
+                                view! {
+                                    <p class="w-full rounded-xl border-2 border-amber-400 bg-amber-400/20 px-4 py-5 text-center text-lg font-black text-amber-200 animate-pulse">
+                                        "🚨 " {t("You buzzed! Answer out loud!")}
+                                    </p>
+                                }.into_any()
+                            } else {
+                                view! {
+                                    <p class="w-full rounded-xl border border-white/15 bg-white/5 px-4 py-5 text-center text-base font-bold text-white/80">
+                                        {name} " " {t("buzzed, thinking…")}
+                                    </p>
+                                }.into_any()
+                            }}
+                            <p class="text-xs text-white/40">{t("Waiting for the host's verdict…")}</p>
+                            {ctrl.then(|| view! {
+                                <div class="mt-1 flex w-full gap-3">
+                                    <button type="button"
+                                        class="flex-1 rounded-xl border-2 border-teal-400 bg-teal-400/20 px-4 py-4 text-lg font-black text-teal-200 active:scale-95"
+                                        on:click=move |_| verdict(true)>
+                                        "✓ " {t("Correct")}
+                                    </button>
+                                    <button type="button"
+                                        class="flex-1 rounded-xl border-2 border-red-400 bg-red-400/20 px-4 py-4 text-lg font-black text-red-200 active:scale-95"
+                                        on:click=move |_| verdict(false)>
+                                        "✗ " {t("Wrong")}
+                                    </button>
+                                </div>
+                            })}
+                        </div>
+                    }.into_any();
+                }
+                if track.get().is_some() {
+                    return view! {
+                        <div class="flex w-full flex-col items-center gap-2">
+                            <button type="button"
+                                class="flex h-40 w-40 items-center justify-center rounded-full border-4 border-red-300 bg-gradient-to-br from-red-500 to-red-700 text-2xl font-black text-white shadow-[0_0_40px_rgba(239,68,68,0.5)] transition-transform active:scale-90 disabled:opacity-50"
+                                disabled=move || busy.get()
+                                on:click=send_buzz>
+                                {t("BUZZ!")}
+                            </button>
+                            <p class="text-xs font-semibold uppercase tracking-widest text-white/40">
+                                {t("Buzz first to answer")}
+                            </p>
+                        </div>
+                    }.into_any();
+                }
+                view! {
+                    <p class="text-sm text-white/50">{t("Waiting for the next round…")}</p>
+                }.into_any()
+            }}
         </div>
     }
 }

@@ -596,6 +596,8 @@ pub fn router(state: AppState) -> Router {
                 .delete(users::destroy_photo),
         )
         .route("/api/v1/rooms/{id}/start", post(round::start))
+        .route("/api/v1/rooms/{id}/buzz", post(round::buzz))
+        .route("/api/v1/rooms/{id}/buzz/verdict", post(round::buzz_verdict))
         .route("/api/v1/rooms/{id}/pause", post(round::pause))
         .route("/api/v1/rooms/{id}/resume", post(round::resume))
         .route("/api/v1/rooms/{id}/next", post(round::next))

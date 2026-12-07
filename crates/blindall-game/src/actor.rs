@@ -34,6 +34,14 @@ pub enum RoomCommand {
         user_id: i64,
         track_id: i64,
     },
+    Buzz {
+        user_id: i64,
+        reply: oneshot::Sender<bool>,
+    },
+    BuzzVerdict {
+        correct: bool,
+        reply: oneshot::Sender<bool>,
+    },
     UpdateConfig {
         cfg: RoomConfig,
     },
@@ -54,6 +62,12 @@ pub struct RoomSnapshot {
     pub round: Option<RoundRow>,
     pub current_track: Option<GameTrack>,
     pub played_track_ids: Vec<i64>,
+    /// Buzzer mode: a buzz awaits the host verdict. The salon must never
+    /// flip to the answer reveal while this holds, the wall-clock track
+    /// window is frozen by design.
+    pub buzz_locked: bool,
+    /// Who locked the buzz, so the salon can name them on screen.
+    pub buzz_user_id: Option<i64>,
 }
 
 enum Phase {
@@ -61,8 +75,24 @@ enum Phase {
     Playing { ends_at: Instant },
     InterTrack { next_at: Instant },
     Paused { resume_in: ResumeKind },
+    /// Buzzer mode: a player buzzed, the music clock is frozen while the
+    /// host judges the oral answer. The deadline auto-rejects so a host
+    /// who walks away never freezes the round for good.
+    BuzzLocked { remaining: Duration, deadline: Instant },
     Finalizing { restart_at: Instant },
 }
+
+/// Buzz acceptance window for the current track. `Locked` carries the
+/// buzzer and their reaction time so the verdict can score them.
+enum BuzzState {
+    Idle,
+    Open,
+    Locked { user_id: i64, elapsed: f64 },
+}
+
+/// Host validation timeout: beyond this the buzz is treated as wrong and
+/// the music resumes, keeping the evening moving no matter what.
+const BUZZ_VERDICT_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Copy)]
 enum ResumeKind {
@@ -78,6 +108,10 @@ pub struct RoomActor {
     /// for a retry instead of leaving the round stuck is_playing forever.
     stalled: bool,
     current_track: Option<GameTrack>,
+    buzz: BuzzState,
+    /// Players who buzzed wrong on the current track, locked out until
+    /// the next one. Cleared on every track start.
+    buzz_excluded: std::collections::HashSet<i64>,
     store: Arc<dyn GameStore>,
     scores: Arc<dyn ScoreStore>,
     presence: Arc<dyn PresenceStore>,
@@ -103,6 +137,8 @@ impl RoomActor {
             phase: Phase::Idle,
             stalled: false,
             current_track: None,
+            buzz: BuzzState::Idle,
+            buzz_excluded: std::collections::HashSet::new(),
             store,
             scores,
             presence,
@@ -144,6 +180,7 @@ impl RoomActor {
             Phase::Playing { ends_at } => *ends_at,
             Phase::InterTrack { next_at } => *next_at,
             Phase::Finalizing { restart_at } => *restart_at,
+            Phase::BuzzLocked { deadline, .. } => *deadline,
             _ => Instant::now() + Duration::from_secs(86400),
         };
         self.timer.as_mut().reset(deadline);
@@ -194,6 +231,12 @@ impl RoomActor {
             RoomCommand::TrackListened { user_id, track_id } => {
                 self.track_listened(user_id, track_id).await;
             }
+            RoomCommand::Buzz { user_id, reply } => {
+                let _ = reply.send(self.on_buzz(user_id).await);
+            }
+            RoomCommand::BuzzVerdict { correct, reply } => {
+                let _ = reply.send(self.on_buzz_verdict(correct).await);
+            }
             RoomCommand::UpdateConfig { cfg } => self.room = cfg,
             RoomCommand::Snapshot { reply } => {
                 let _ = reply.send(RoomSnapshot {
@@ -207,6 +250,11 @@ impl RoomActor {
                     round: self.round.clone(),
                     current_track: self.current_track.clone(),
                     played_track_ids: self.played_track_ids(),
+                    buzz_locked: matches!(self.buzz, BuzzState::Locked { .. }),
+                    buzz_user_id: match self.buzz {
+                        BuzzState::Locked { user_id, .. } => Some(user_id),
+                        _ => None,
+                    },
                 });
             }
             RoomCommand::Recover { round } => self.recover(round),
@@ -458,6 +506,12 @@ impl RoomActor {
             .await;
             self.broadcast_public_state().await;
 
+            if self.room.buzzer_mode {
+                self.buzz = BuzzState::Open;
+                self.buzz_excluded.clear();
+            } else {
+                self.buzz = BuzzState::Idle;
+            }
             self.phase = Phase::Playing {
                 ends_at: started_instant + Duration::from_secs(self.room.track_duration as u64),
             };
@@ -596,6 +650,11 @@ impl RoomActor {
                     self.arm_timer();
                 }
             }
+            Phase::BuzzLocked { .. } => {
+                // Verdict timeout expired: treat as a wrong answer so the
+                // evening never stalls on a distracted host.
+                self.reject_buzz().await;
+            }
             // Idle / Paused: nothing to do, but RE-ARM the timer, a fired
             // Sleep stays Ready forever, so returning without re-arming
             // would busy-loop the actor at 100% CPU.
@@ -652,6 +711,165 @@ impl RoomActor {
         }
     }
 
+    // ---- buzzer mode ------------------------------------------------------
+
+    async fn on_buzz(&mut self, user_id: i64) -> bool {
+        if !self.room.buzzer_mode || self.buzz_excluded.contains(&user_id) {
+            return false;
+        }
+        let ends_at = match self.phase {
+            Phase::Playing { ends_at } => ends_at,
+            _ => return false,
+        };
+        if !matches!(self.buzz, BuzzState::Open) {
+            return false;
+        }
+        let elapsed = self
+            .round
+            .as_ref()
+            .and_then(|r| r.current_track_started_at)
+            .map(|s| (Utc::now() - s).num_milliseconds() as f64 / 1000.0)
+            .unwrap_or(0.0);
+        let remaining = ends_at.saturating_duration_since(Instant::now());
+        self.buzz = BuzzState::Locked { user_id, elapsed };
+        self.phase = Phase::BuzzLocked {
+            remaining,
+            deadline: Instant::now() + BUZZ_VERDICT_TIMEOUT,
+        };
+        self.arm_timer();
+        let (name, photo) = self
+            .store
+            .players_info(&[user_id])
+            .await
+            .ok()
+            .and_then(|m| m.get(&user_id).map(|p| (p.name.clone(), p.photo.clone())))
+            .unwrap_or_else(|| (String::new(), None));
+        let photo_url = events::resolve_photo_url(&self.photo_prefix, photo.as_deref(), &name);
+        self.broadcast(
+            "BuzzLocked",
+            json!({
+                "room_id": self.room.id,
+                "user_id": user_id,
+                "name": name,
+                "photo_url": photo_url,
+                "elapsed": elapsed,
+            }),
+        )
+        .await;
+        true
+    }
+
+    async fn on_buzz_verdict(&mut self, correct: bool) -> bool {
+        if !matches!(self.buzz, BuzzState::Locked { .. }) {
+            return false;
+        }
+        if correct {
+            self.validate_buzz().await;
+        } else {
+            self.reject_buzz().await;
+        }
+        true
+    }
+
+    async fn reject_buzz(&mut self) {
+        let (user_id, remaining) = match (&self.buzz, &self.phase) {
+            (
+                BuzzState::Locked { user_id, .. },
+                Phase::BuzzLocked { remaining, .. },
+            ) => (*user_id, *remaining),
+            _ => return,
+        };
+        self.buzz_excluded.insert(user_id);
+        self.buzz = BuzzState::Open;
+        self.phase = Phase::Playing {
+            ends_at: Instant::now() + remaining,
+        };
+        self.arm_timer();
+        self.broadcast(
+            "BuzzRejected",
+            json!({"room_id": self.room.id, "user_id": user_id}),
+        )
+        .await;
+    }
+
+    async fn validate_buzz(&mut self) {
+        let (user_id, elapsed) = match &self.buzz {
+            BuzzState::Locked { user_id, elapsed } => (*user_id, *elapsed),
+            _ => return,
+        };
+        let Some(track) = self.current_track.clone() else {
+            return;
+        };
+        let Some(round_id) = self.round.as_ref().map(|r| r.id) else {
+            return;
+        };
+        // Score exactly like typed input at the buzz moment would have:
+        // per-answer base value, order bonus for the first three finders,
+        // speed bonus in the first 18% of the track window.
+        let speed_bonus = elapsed < self.room.track_duration as f64 * 0.18;
+        let already = self
+            .scores
+            .found_answer_ids(round_id, user_id, track.id)
+            .await;
+        let mut total = 0.0f64;
+        for answer in &track.answers {
+            if already.contains(&answer.id) {
+                continue;
+            }
+            let order = self
+                .scores
+                .players_who_found(round_id, answer.id, Some(user_id))
+                .await
+                + 1;
+            let mut score = answer.score;
+            if score > 0.0 {
+                if order < 4 {
+                    score += 0.5;
+                }
+                if speed_bonus {
+                    score += 0.5;
+                }
+            }
+            let record = TrackRecord {
+                track_id: track.id,
+                answer_id: Some(answer.id),
+                response_time: Some(elapsed),
+                position: None,
+                score: Some(score),
+            };
+            if self.scores.record_answer(round_id, user_id, &record).await {
+                self.scores.add_score(round_id, user_id, score).await;
+                total += score;
+            }
+        }
+        let total_score = self.scores.user_score(round_id, user_id).await;
+        let (name, photo) = self
+            .store
+            .players_info(&[user_id])
+            .await
+            .ok()
+            .and_then(|m| m.get(&user_id).map(|p| (p.name.clone(), p.photo.clone())))
+            .unwrap_or_else(|| (String::new(), None));
+        let photo_url = events::resolve_photo_url(&self.photo_prefix, photo.as_deref(), &name);
+        self.broadcast(
+            "BuzzValidated",
+            json!({
+                "room_id": self.room.id,
+                "user_id": user_id,
+                "name": name,
+                "photo_url": photo_url,
+                "score": total,
+                "total_score": total_score,
+                "elapsed": elapsed,
+            }),
+        )
+        .await;
+        self.buzz = BuzzState::Idle;
+        // The winner takes the track: end it early, the reveal shows
+        // everyone what the answer was.
+        self.on_track_end().await;
+    }
+
     // ---- scoring ----------------------------------------------------------
 
     async fn check_answer(
@@ -667,6 +885,11 @@ impl RoomActor {
         };
         if round.finished_at.is_some() || !self.is_current_track(track_id) {
             return CheckOutcome::Bad; // PHP: 409 round_ended/track_mismatch
+        }
+        if self.room.buzzer_mode {
+            // Buzzer rooms are oral-answer only: the host validates, typed
+            // input would bypass the buzz race entirely.
+            return CheckOutcome::Bad;
         }
 
         let answers = self

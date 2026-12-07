@@ -221,6 +221,7 @@ impl GameStore for DbGameStore {
             is_random: row.is_random,
             discord_webhook_url: row.discord_webhook_url,
             venue_name: row.venue_name,
+            buzzer_mode: row.buzzer_mode,
         })
     }
 

@@ -29,6 +29,7 @@ pub fn RoomLivePage() -> impl IntoView {
     let forbidden = RwSignal::new(false);
     let sound_on = RwSignal::new(false);
     let progress = RwSignal::new(0f64);
+    let paused_by_buzz = RwSignal::new(false);
     let last_key = RwSignal::new(String::new());
     let last_started = RwSignal::new(0f64); // epoch seconds (server clock)
     let track_dur = RwSignal::new(30f64);
@@ -86,6 +87,18 @@ pub fn RoomLivePage() -> impl IntoView {
                         } else if let Some(a) = audio.borrow().as_ref() {
                             if v["phase"].as_str() != Some("playing") && !a.paused() {
                                 let _ = a.pause();
+                            }
+                        }
+                        // Buzzer mode: freeze the extract while the host
+                        // judges the oral answer, resume where it stopped.
+                        let locked = v["buzz_locked"].as_bool().unwrap_or(false);
+                        if let Some(a) = audio.borrow().as_ref() {
+                            if locked && !a.paused() {
+                                let _ = a.pause();
+                                paused_by_buzz.set(true);
+                            } else if !locked && paused_by_buzz.get_untracked() && a.paused() {
+                                let _ = a.play();
+                                paused_by_buzz.set(false);
                             }
                         }
                         state.set(Some(v));
@@ -233,6 +246,22 @@ pub fn RoomLivePage() -> impl IntoView {
 
                                 // center zone : playing / reveal / idle
                                 <div class="mb-6 rounded-2xl border border-white/10 bg-neutral-900/80 p-6 text-center sm:p-10">
+                                    {(v["buzz_locked"].as_bool().unwrap_or(false)).then(|| {
+                                        let buzid = v["buzz_user_id"].as_i64().unwrap_or(0);
+                                        let name = standings
+                                            .iter()
+                                            .find(|s| s["user_id"].as_i64() == Some(buzid))
+                                            .and_then(|s| s["name"].as_str())
+                                            .unwrap_or("")
+                                            .to_string();
+                                        view! {
+                                            <div class="mb-5 animate-pulse rounded-xl border-2 border-red-400 bg-red-500/20 px-6 py-4">
+                                                <p class="text-2xl font-black text-red-200 sm:text-3xl">
+                                                    "🚨 " {name} " " {t("buzzed, thinking…")}
+                                                </p>
+                                            </div>
+                                        }
+                                    })}
                                     {match phase.as_str() {
                                         "playing" => {
                                             let hint = v["current_track"]["hint"].as_str().unwrap_or("").to_string();
