@@ -74,6 +74,7 @@ pub fn PremiumPage() -> impl IntoView {
                     }
                     let plus_url = p["plus_url"].as_str().unwrap_or("").to_string();
                     let pro_url = p["pro_url"].as_str().unwrap_or("").to_string();
+                    let pass_url = p["pass_url"].as_str().unwrap_or("").to_string();
                     let plan = p["plan"].as_str().unwrap_or("").to_string();
                     // Show the cards whenever Plus is offered or the
                     // viewer is subscribed, even anonymous (CTA -> /login).
@@ -202,6 +203,22 @@ pub fn PremiumPage() -> impl IntoView {
                                         <A href="/pro" attr:class="btn-primary inline-block !px-5 !py-2">{t("Open my Pro space")}</A>
                                     })}
                                     {(plan.is_empty()).then(|| sub_btn(pro_url.clone(), "Subscribe"))}
+                                </div>
+                            </div>
+                            <div class="rounded-2xl border border-amber-500/30 bg-gradient-to-br from-amber-500/10 to-transparent p-5 md:col-span-2">
+                                <div class="flex flex-wrap items-center justify-between gap-3">
+                                    <div>
+                                        <h3 class="text-lg font-bold text-amber-300">
+                                            "🎉 " {t("Evening Pass 24h")}
+                                        </h3>
+                                        <p class="mt-1 text-sm font-semibold text-amber-200">
+                                            {t("7.90 € one time, no commitment")}
+                                        </p>
+                                        <p class="mt-1 text-sm text-white/70">
+                                            {t("Everything Pro unlocks for 24 hours: unlimited players in your rooms, branding, the works. Perfect for a single party or a first test.")}
+                                        </p>
+                                    </div>
+                                    {sub_btn(pass_url.clone(), "Get the 24h pass")}
                                 </div>
                             </div>
                         </div>

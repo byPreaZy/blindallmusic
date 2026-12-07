@@ -70,6 +70,10 @@ pub fn set_title_key(key: &str) {
 
 fn en<'a>(key: &'a str) -> &'a str {
     match key {
+        "Evening Pass 24h" => "Evening Pass 24h",
+        "7.90 € one time, no commitment" => "7.90 € one time, no commitment",
+        "Everything Pro unlocks for 24 hours: unlimited players in your rooms, branding, the works. Perfect for a single party or a first test." => "Everything Pro unlocks for 24 hours: unlimited players in your rooms, branding, the works. Perfect for a single party or a first test.",
+        "Get the 24h pass" => "Get the 24h pass",
         "Never lose your streak" => "Never lose your streak",
         "Get one reminder when your daily is waiting. Nothing more." => "Get one reminder when your daily is waiting. Nothing more.",
         "Enable notifications" => "Enable notifications",
@@ -1684,6 +1688,10 @@ fn en<'a>(key: &'a str) -> &'a str {
 
 fn es<'a>(key: &'a str) -> &'a str {
     match key {
+        "Evening Pass 24h" => "Pase Fiesta 24h",
+        "7.90 € one time, no commitment" => "7,90 € una vez, sin compromiso",
+        "Everything Pro unlocks for 24 hours: unlimited players in your rooms, branding, the works. Perfect for a single party or a first test." => "Todo lo que Pro desbloquea durante 24 horas: jugadores ilimitados, personalización, todo. Perfecto para una fiesta o una primera prueba.",
+        "Get the 24h pass" => "Comprar el pase 24h",
         "Never lose your streak" => "No pierdas nunca tu racha",
         "Get one reminder when your daily is waiting. Nothing more." => "Un recordatorio cuando tu daily te espera. Nada mas.",
         "Enable notifications" => "Activar las notificaciones",
@@ -3498,6 +3506,10 @@ fn es<'a>(key: &'a str) -> &'a str {
 
 fn fr<'a>(key: &'a str) -> &'a str {
     match key {
+        "Evening Pass 24h" => "Pass Soirée 24h",
+        "7.90 € one time, no commitment" => "7,90 € une fois, sans engagement",
+        "Everything Pro unlocks for 24 hours: unlimited players in your rooms, branding, the works. Perfect for a single party or a first test." => "Tout ce que Pro débloque pendant 24h : joueurs illimités dans tes rooms, branding, tout. Parfait pour une soirée ou un premier essai.",
+        "Get the 24h pass" => "Prendre le pass 24h",
         "Never lose your streak" => "Ne perds jamais ta série",
         "Get one reminder when your daily is waiting. Nothing more." => "Un seul rappel quand ton daily t'attend. Rien de plus.",
         "Enable notifications" => "Activer les notifications",

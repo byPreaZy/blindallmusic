@@ -75,6 +75,28 @@ impl SubscriptionRepo {
         Ok(rows.rows_affected() == 1)
     }
 
+    /// One-time 24h pass checkout (mode=payment, no Stripe subscription).
+    /// The row mimics an active pro subscription ending in 24 hours:
+    /// active_plan() expires it naturally and no renewal event will ever
+    /// extend it, which is exactly the pass semantics with zero extra
+    /// machinery. Idempotent on the checkout session id.
+    pub async fn record_pass_checkout(
+        &self,
+        user_id: i64,
+        session_id: &str,
+        customer_id: Option<&str>,
+    ) -> Result<bool, sqlx::Error> {
+        let rows = sqlx::query(
+            "INSERT INTO user_subscriptions              (user_id, plan, status, stripe_checkout_session_id,               stripe_customer_id, current_period_end, created_at, updated_at)              VALUES ($1, 'pro', 'active', $2, $3, now() + interval '24 hours', now(), now())              ON CONFLICT (stripe_checkout_session_id)              WHERE stripe_checkout_session_id IS NOT NULL              DO NOTHING",
+        )
+        .bind(user_id)
+        .bind(session_id)
+        .bind(customer_id)
+        .execute(&self.pool)
+        .await?;
+        Ok(rows.rows_affected() == 1)
+    }
+
     /// invoice.payment_succeeded, refresh the latest invoice id on the
     /// subscription row so charge.refunded resolves to the right sub even
     /// after renewals (each cycle issues a new invoice).

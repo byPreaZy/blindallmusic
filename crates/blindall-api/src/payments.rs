@@ -26,6 +26,7 @@ pub const PLUS_PERKS: [&str; 4] = [
 pub struct PaymentsConfig {
     pub stripe_plus_payment_url: String,
     pub stripe_pro_payment_url: String,
+    pub stripe_pass_payment_url: String,
     pub stripe_webhook_secret: String,
     pub supporter_perks: Vec<String>,
     pub supporter_reaction_emojis: Vec<String>,
@@ -36,6 +37,7 @@ impl Default for PaymentsConfig {
         Self {
             stripe_plus_payment_url: String::new(),
             stripe_pro_payment_url: String::new(),
+            stripe_pass_payment_url: String::new(),
             stripe_webhook_secret: String::new(),
             supporter_perks: ["ad_free", "avatar_crown", "supporter_reactions"]
                 .iter()
@@ -136,10 +138,18 @@ pub async fn stripe_webhook(
         // async_payment_succeeded arrives when an async payment method (SEPA,
         // bank transfer) clears after checkout.session.completed=unpaid.
         Some("checkout.session.completed") | Some("checkout.session.async_payment_succeeded") => {
-            // Only subscription-mode checkouts are recorded, one-time
-            // payments (the former donation flow) are ignored.
             if obj["mode"].as_str() == Some("subscription") {
                 if let Err(r) = record_subscription_session(&state, obj).await {
+                    return r;
+                }
+            } else if obj["mode"].as_str() == Some("payment")
+                && obj["client_reference_id"]
+                    .as_str()
+                    .is_some_and(|r| r.ends_with(":pass"))
+            {
+                // One-time 24h pass. Other one-time payments (the former
+                // donation flow) carry no such reference and stay ignored.
+                if let Err(r) = record_pass_session(&state, obj).await {
                     return r;
                 }
             }
@@ -178,6 +188,67 @@ pub async fn stripe_webhook(
         _ => {}
     }
     Json(json!({"received": true})).into_response()
+}
+
+/// One-time pass checkout: client_reference_id = "<user_id>:pass", grants
+/// pro-level entitlement for 24 hours. Same user resolution rules as the
+/// subscription flow.
+async fn record_pass_session(state: &AppState, session: &Value) -> Result<i64, Response> {
+    let Some(session_id) = session["id"].as_str().filter(|s| !s.is_empty()) else {
+        return Ok(0);
+    };
+    if !matches!(
+        session["payment_status"].as_str(),
+        Some("paid") | Some("no_payment_required")
+    ) {
+        return Ok(0);
+    }
+    let reference = session["client_reference_id"].as_str().unwrap_or("");
+    let ref_uid = reference.split(':').next().unwrap_or("");
+    let user_id = match ref_uid.parse::<i64>() {
+        Ok(id) => Some(id),
+        Err(_) => {
+            let email = session["customer_details"]["email"]
+                .as_str()
+                .map(|e| e.to_lowercase());
+            match email.as_deref() {
+                Some(e) => state
+                    .auth
+                    .member_id_by_email(e)
+                    .await
+                    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())?,
+                None => None,
+            }
+        }
+    };
+    let Some(uid) = user_id else {
+        tracing::warn!(%session_id, "pass checkout without resolvable user");
+        return Ok(0);
+    };
+    match state
+        .subscriptions
+        .record_pass_checkout(uid, session_id, session["customer"].as_str())
+        .await
+    {
+        Ok(true) => {
+            if let Ok(Some(email)) = state.auth.email_of(uid).await {
+                let _ = crate::mail::send(
+                    &state.mail,
+                    &email,
+                    "",
+                    "Ton pass Blind'All 24h est actif",
+                    "Ton pass est actif pour 24 heures: joueurs illimités dans tes rooms et toutes les options Pro. Bonne soirée !",
+                )
+                .await;
+            }
+        }
+        Ok(false) => {}
+        Err(e) => {
+            tracing::warn!(error = %e, "pass checkout recording failed");
+            return Err(StatusCode::INTERNAL_SERVER_ERROR.into_response());
+        }
+    }
+    Ok(0)
 }
 
 /// checkout.session.completed for a Payment Link in subscription mode:
@@ -385,6 +456,7 @@ pub fn plan_payment_url_for_user(
 ) -> String {
     let base = match plan {
         blindall_db::subscriptions::PLAN_PRO => &cfg.stripe_pro_payment_url,
+        "pass" => &cfg.stripe_pass_payment_url,
         _ => &cfg.stripe_plus_payment_url,
     };
     if base.is_empty() {
@@ -483,6 +555,13 @@ pub async fn billing_status(
         "pro_url": plan_payment_url_for_user(
             &state.payments,
             blindall_db::subscriptions::PLAN_PRO,
+            user.as_ref(),
+            email.as_deref(),
+            None
+        ),
+        "pass_url": plan_payment_url_for_user(
+            &state.payments,
+            "pass",
             user.as_ref(),
             email.as_deref(),
             None

@@ -240,6 +240,9 @@ async fn main() -> anyhow::Result<()> {
             if let Ok(v) = std::env::var("STRIPE_PRO_URL") {
                 cfg.stripe_pro_payment_url = v;
             }
+            if let Ok(v) = std::env::var("STRIPE_PASS_URL") {
+                cfg.stripe_pass_payment_url = v;
+            }
             cfg.stripe_webhook_secret = std::env::var("STRIPE_WEBHOOK_SECRET").unwrap_or_default();
             cfg
         },
