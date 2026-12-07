@@ -286,6 +286,20 @@ pub async fn register(
         )
             .into_response();
     }
+    // Account creation is unauthenticated by nature, so without a cap a bot
+    // can mint unlimited throwaway accounts (spam rooms, fake players).
+    // Legit users create one account; even a shared venue WiFi never needs
+    // more than a handful of signups per hour.
+    if let Some(seconds) = state
+        .register_rate
+        .retry_after(&format!("register|{ip}"), 8, 3600)
+    {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(json!({"error": "too_many_attempts", "retry_after": seconds})),
+        )
+            .into_response();
+    }
     let name = body.name.trim();
     if name.is_empty() || name.chars().count() > 25 {
         return validation_error(

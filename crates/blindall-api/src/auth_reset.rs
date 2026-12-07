@@ -29,8 +29,12 @@ pub async fn forgot_password(
     {
         return err("email", "passwords.throttled");
     }
+    // Never reveal whether the email exists: a distinct error here lets
+    // anyone enumerate registered accounts for targeted phishing or
+    // credential stuffing. Unknown addresses get the same "sent" response,
+    // just without an email actually going out.
     let Some((user_id, name)) = state.auth.find_by_email(email).await.ok().flatten() else {
-        return err("email", "passwords.user");
+        return Json(json!({"status": "passwords.sent"})).into_response();
     };
     match state.password_resets.create_token(email).await {
         Ok(token) => {

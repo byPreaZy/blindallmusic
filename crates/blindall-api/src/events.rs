@@ -66,8 +66,25 @@ fn truncate(s: &str, max: usize) -> String {
 pub async fn collect(
     State(state): State<AppState>,
     OptionalUser(user): OptionalUser,
+    headers: axum::http::HeaderMap,
+    axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
     Json(batch): Json<Batch>,
 ) -> Response {
+    // Bounded storage abuse is already guaranteed per request (whitelist,
+    // batch cap, truncation), but without a rate cap a bot can still insert
+    // 20 rows per request forever. Legit clients flush at most one small
+    // batch every few seconds per tab, so 60/min/IP leaves huge headroom
+    // even for a shared venue WiFi during onboarding spikes.
+    let ip = crate::auth_session::client_ip(&headers, &addr.ip().to_string());
+    if state
+        .events_rate
+        .retry_after(&format!("events|{ip}"), 60, 60)
+        .is_some()
+    {
+        // 202 like a normal drop: analytics must never surface errors to
+        // the client, and the spammer learns nothing.
+        return (StatusCode::ACCEPTED, Json(json!({"accepted": 0}))).into_response();
+    }
     let mut accepted = 0usize;
     for ev in batch.events.iter().take(MAX_BATCH) {
         if !ALLOWED_EVENTS.contains(&ev.event.as_str()) {

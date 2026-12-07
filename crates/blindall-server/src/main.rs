@@ -128,6 +128,8 @@ async fn main() -> anyhow::Result<()> {
         contact_rate: std::sync::Arc::new(blindall_api::auth_session::RateBucket::default()),
         reset_rate: std::sync::Arc::new(blindall_api::auth_session::RateBucket::default()),
         suggestion_rate: std::sync::Arc::new(blindall_api::auth_session::RateBucket::default()),
+        register_rate: std::sync::Arc::new(blindall_api::auth_session::RateBucket::default()),
+        events_rate: std::sync::Arc::new(blindall_api::auth_session::RateBucket::default()),
         ws_tickets: std::sync::Arc::new(blindall_api::auth_session::WsTickets::default()),
         levels: std::sync::Arc::new(blindall_api::levels::LevelDispatcher::new(
             blindall_db::LevelRepo::new(pool.clone()),
@@ -298,8 +300,14 @@ async fn main() -> anyhow::Result<()> {
         .layer(tower_http::set_header::SetResponseHeaderLayer::overriding(
             axum::http::header::CONTENT_SECURITY_POLICY,
             axum::http::HeaderValue::from_static(
-                "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline' https://pagead2.googlesyndication.com https://www.googletagservices.com https://adservice.google.com https://ep1.adtrafficquality.google https://ep2.adtrafficquality.google https://fundingchoicesmessages.google.com;                  style-src 'self' 'unsafe-inline' https://fonts.bunny.net;                  font-src 'self' https://fonts.bunny.net;                  img-src 'self' data: https:; media-src 'self' https:;                  connect-src 'self' wss: ws: https:;                  object-src 'none';                  frame-src 'self' https://*.googlesyndication.com https://*.doubleclick.net https://www.google.com https://ep1.adtrafficquality.google https://ep2.adtrafficquality.google;                  base-uri 'self'; frame-ancestors 'none'; form-action 'self';                  upgrade-insecure-requests",
+                "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline';                  style-src 'self' 'unsafe-inline' https://fonts.bunny.net;                  font-src 'self' https://fonts.bunny.net;                  img-src 'self' data: https:; media-src 'self' https:;                  connect-src 'self' wss: ws: https:;                  object-src 'none';                  frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com;                  base-uri 'self'; frame-ancestors 'none'; form-action 'self';                  upgrade-insecure-requests",
             ),
+        ))
+        .layer(tower_http::set_header::SetResponseHeaderLayer::overriding(
+            axum::http::header::STRICT_TRANSPORT_SECURITY,
+            // One year, no includeSubDomains: other clerely.fr subdomains
+            // outside this project's control may not all be HTTPS-ready.
+            axum::http::HeaderValue::from_static("max-age=31536000"),
         ))
         .layer(tower_http::compression::CompressionLayer::new().gzip(true));
 
