@@ -6,6 +6,10 @@ license.workspace = true
 description = "HTTP REST API (axum): routes, extractors, auth, DTOs, throttling."
 
 [dependencies]
+p256 = { version = "0.13", features = ["ecdsa", "ecdh"] }
+aes-gcm = "0.10"
+hkdf = "0.12"
+base64ct = "1"
 blindall-core = { path = "../blindall-core" }
 blindall-db = { path = "../blindall-db" }
 blindall-redis = { path = "../blindall-redis" }

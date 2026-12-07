@@ -14,6 +14,7 @@ pub mod notifications;
 pub mod password_reset;
 pub mod playlists;
 pub mod profiles;
+pub mod push;
 pub mod rankings;
 pub mod rooms;
 pub mod seasons;
@@ -36,6 +37,7 @@ pub use notifications::NotificationRepo;
 pub use password_reset::PasswordResetRepo;
 pub use playlists::{PlaylistRepo, PlaylistRow};
 pub use profiles::ProfileRepo;
+pub use push::PushRepo;
 pub use rankings::RankingsRepo;
 pub use rooms::{RoomOptions, RoomRepo, RoomRow};
 pub use seasons::SeasonRepo;
@@ -378,6 +380,13 @@ fn migrations() -> sqlx::migrate::Migrator {
             "privacy_no_adsense".into(),
             sqlx::migrate::MigrationType::Simple,
             include_str!("../../../migrations/0046_privacy_no_adsense.sql").into(),
+            false,
+        ),
+        sqlx::migrate::Migration::new(
+            47,
+            "push_subscriptions".into(),
+            sqlx::migrate::MigrationType::Simple,
+            include_str!("../../../migrations/0047_push_subscriptions.sql").into(),
             false,
         ),
     ];

@@ -12,12 +12,16 @@ pub fn spawn(
     storage_root: PathBuf,
     levels: Arc<LevelDispatcher>,
     notifications: blindall_db::NotificationRepo,
+    push: Option<blindall_api::push::PushSender>,
 ) {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(SWEEP_INTERVAL);
         loop {
             tick.tick().await;
             sweep_once(&pool, &manager, &storage_root, &levels, &notifications).await;
+            if let Some(p) = &push {
+                p.send_daily_reminders().await;
+            }
         }
     });
 }

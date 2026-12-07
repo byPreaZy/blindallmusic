@@ -37,6 +37,8 @@ pub struct AppState {
     pub ws_tickets: std::sync::Arc<crate::auth_session::WsTickets>,
     pub levels: std::sync::Arc<crate::levels::LevelDispatcher>,
     pub password_resets: blindall_db::PasswordResetRepo,
+    pub push: blindall_db::PushRepo,
+    pub vapid_public_key: Option<String>,
     pub mail: crate::mail::MailConfig,
     pub app_key: String,
     pub minigames: blindall_db::MinigameRepo,

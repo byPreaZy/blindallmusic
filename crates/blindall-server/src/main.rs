@@ -102,6 +102,10 @@ async fn main() -> anyhow::Result<()> {
             hub.clone(),
         )),
         blindall_db::NotificationRepo::new(pool.clone()).with_hub(hub.clone()),
+        blindall_api::push::PushSender::from_env(
+            blindall_db::PushRepo::new(pool.clone()),
+            reqwest::Client::new(),
+        ),
     );
 
     let state = AppState {
@@ -136,6 +140,10 @@ async fn main() -> anyhow::Result<()> {
             hub.clone(),
         )),
         password_resets: blindall_db::PasswordResetRepo::new(pool.clone(), app_key.clone()),
+        push: blindall_db::PushRepo::new(pool.clone()),
+        vapid_public_key: std::env::var("VAPID_PUBLIC_KEY")
+            .ok()
+            .filter(|k| !k.is_empty()),
         mail: blindall_api::mail::MailConfig {
             host: std::env::var("MAIL_HOST").unwrap_or_default(),
             port: std::env::var("MAIL_PORT")

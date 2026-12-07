@@ -9,6 +9,8 @@ pub mod chat;
 pub mod content;
 pub mod events;
 pub mod payments;
+pub mod push;
+pub mod push_crypto;
 pub mod faqs;
 pub mod home;
 pub mod levels;
@@ -113,6 +115,11 @@ pub fn router(state: AppState) -> Router {
         .route("/callback/{provider}", get(oauth::callback_compat))
         .route("/api/v1/home", get(home::index))
         .route("/api/v1/events", post(events::collect))
+        .route("/api/v1/push/vapid-key", get(push::vapid_key))
+        .route(
+            "/api/v1/push/subscription",
+            post(push::subscribe).delete(push::unsubscribe),
+        )
         .route("/api/v1/rooms", get(rooms::list).post(rooms::store))
         .route("/api/v1/rooms/mine", get(rooms::mine))
         .route("/api/v1/categories", get(rooms::categories))

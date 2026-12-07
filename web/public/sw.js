@@ -14,7 +14,7 @@
  * semantics of a failed fetch without the rejection.
  */
 
-const VERSION = 'v2';
+const VERSION = 'v3';
 const SHELL_CACHE = `blindall-shell-${VERSION}`;
 const RUNTIME_CACHE = `blindall-rt-${VERSION}`;
 const AUDIO_CACHE = `blindall-audio-${VERSION}`;
@@ -153,4 +153,46 @@ self.addEventListener('fetch', (event) => {
   if (/\.(mp3|m4a|aac|ogg|wav)(\?|$)/.test(url.pathname) || url.hostname.includes('cdns-preview')) {
     event.respondWith(staleWhileRevalidate(request));
   }
+});
+
+/* Web push: the payload carries everything needed so the notification
+ * works even offline-ish; clicking focuses an existing tab when possible
+ * instead of multiplying windows. */
+self.addEventListener('push', (event) => {
+  if (!event.data) return;
+  let data = {};
+  try {
+    data = event.data.json();
+  } catch (_) {
+    data = { title: "Blind'All Music", body: event.data.text() };
+  }
+  const title = data.title || "Blind'All Music";
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body: data.body || '',
+      icon: data.icon || '/favicon-192x192.png',
+      badge: '/favicon-192x192.png',
+      tag: 'daily-reminder',
+      renotify: false,
+      data: { url: data.url || '/daily' },
+    }),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = (event.notification.data && event.notification.data.url) || '/daily';
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: 'window', includeUncontrolled: true })
+      .then((clients) => {
+        for (const client of clients) {
+          if ('focus' in client) {
+            client.navigate(target);
+            return client.focus();
+          }
+        }
+        return self.clients.openWindow(target);
+      }),
+  );
 });

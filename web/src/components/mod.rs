@@ -13,6 +13,7 @@ pub mod moderators;
 pub mod navbar;
 pub mod notifications;
 pub mod player;
+pub mod push_optin;
 pub mod ranking;
 pub mod share;
 pub mod tag;
