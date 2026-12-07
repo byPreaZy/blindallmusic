@@ -119,7 +119,9 @@ pub fn RoomLivePage() -> impl IntoView {
         on_cleanup(move || drop(iv));
     }
 
-    // Progress bar driven by the audio element clock.
+    // Progress bar driven by the audio element clock. The audio is also
+    // cut client-side at the exact end of the window: the 3s polling would
+    // otherwise let lightning-round extracts overrun by seconds.
     {
         let audio = audio.clone();
         let iv = SendWrapper::new(gloo_timers::callback::Interval::new(250, move || {
@@ -127,6 +129,9 @@ pub fn RoomLivePage() -> impl IntoView {
                 if !a.paused() {
                     let d = track_dur.get_untracked();
                     progress.set((a.current_time() / d * 100.0).clamp(0.0, 100.0));
+                    if a.current_time() >= d {
+                        let _ = a.pause();
+                    }
                 }
             }
         }));
