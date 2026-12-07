@@ -232,7 +232,7 @@ pub fn RoomLivePage() -> impl IntoView {
                                 {podium_visible.then(|| {
                                     let top3: Vec<Value> = session.iter().take(3).cloned().collect();
                                     view! {
-                                        <div class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-neutral-950/97 px-6">
+                                        <div class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-neutral-950/95 px-6">
                                             <p class="text-xs font-bold uppercase tracking-[0.4em] text-amber-300/80">{t("Final results")}</p>
                                             <h2 class="mt-2 bg-gradient-to-r from-amber-300 via-yellow-200 to-amber-300 bg-clip-text text-5xl font-black uppercase text-transparent sm:text-7xl">
                                                 {t("Podium of the night")}
