@@ -30,6 +30,8 @@ pub struct CatalogRoom {
     pub current_track_index: i64,
     pub subscriptions: i64,
     pub tracks_count: Option<i64>,
+    pub difficulty: Option<String>,
+    pub variant_group: Option<String>,
 }
 
 impl HomeRepo {
@@ -40,6 +42,7 @@ impl HomeRepo {
     const COLS: &'static str = "r.id, r.user_id, r.name, r.slug, r.description, \
         r.photo_path, r.tracks_by_round, r.is_public, r.is_autostart, \
         r.is_playing, r.password, r.color, r.category_id, \
+        r.difficulty, r.variant_group, \
         c.name AS category_name, u.name AS owner_name, u.photo_path AS owner_photo_path, \
         (SELECT COUNT(*) FROM rounds rd WHERE rd.room_id = r.id) AS rounds_count";
 
@@ -68,6 +71,12 @@ impl HomeRepo {
             current_track_index: 0,
             subscriptions: 0,
             tracks_count: None,
+            difficulty: r
+                .try_get::<Option<String>, _>("difficulty")
+                .unwrap_or(None),
+            variant_group: r
+                .try_get::<Option<String>, _>("variant_group")
+                .unwrap_or(None),
         }
     }
 

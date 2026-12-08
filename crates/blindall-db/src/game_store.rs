@@ -224,25 +224,58 @@ impl GameStore for DbGameStore {
             venue_name: row.venue_name,
             buzzer_mode: row.buzzer_mode,
             special_rounds: row.special_rounds,
+            difficulty: row.difficulty.clone(),
         })
     }
 
     async fn pick_tracks(&self, room: &RoomConfig) -> Result<Vec<i64>> {
         const BASE: &str = "SELECT DISTINCT t.id FROM tracks t JOIN playlist_room pr \
              ON pr.playlist_id = t.playlist_id WHERE pr.room_id = $1";
-        let sql = if room.is_random {
-            format!(
-                "SELECT id FROM ({BASE}) d ORDER BY random() LIMIT {}",
-                room.tracks_by_round
-            )
-        } else {
-            format!("{BASE} LIMIT {}", room.tracks_by_round)
+        // Difficulty filter on the normalized 0-100 popularity: easy rooms
+        // only draw recognizable tracks, hard rooms drop the mega-hits
+        // everyone knows. Unknown popularity (0) is excluded from easy
+        // but playable elsewhere. When the filtered pool cannot fill a
+        // round, remaining slots fall back to the full pool: a full round
+        // beats a broken one.
+        let filter = match room.difficulty.as_deref() {
+            Some("easy") => Some("t.popularity >= 60"),
+            Some("hard") => Some("t.popularity <= 60"),
+            _ => None,
         };
-        sqlx::query_scalar::<_, i64>(&sql)
+        let build = |filter_clause: Option<&str>, exclude: &[i64], limit: u32| {
+            let mut base = format!("{BASE} ");
+            if let Some(f) = filter_clause {
+                base.push_str(&format!("AND {f} "));
+            }
+            if !exclude.is_empty() {
+                let ids = exclude
+                    .iter()
+                    .map(|i| i.to_string())
+                    .collect::<Vec<_>>()
+                    .join(",");
+                base.push_str(&format!("AND t.id NOT IN ({ids}) "));
+            }
+            if room.is_random {
+                format!("SELECT id FROM ({base}) d ORDER BY random() LIMIT {limit}")
+            } else {
+                format!("{base} LIMIT {limit}")
+            }
+        };
+        let mut picked = sqlx::query_scalar::<_, i64>(&build(filter, &[], room.tracks_by_round))
             .bind(room.id)
             .fetch_all(&self.pool)
             .await
-            .map_err(|e| StoreError::Other(e.into()))
+            .map_err(|e| StoreError::Other(e.into()))?;
+        if filter.is_some() && (picked.len() as u32) < room.tracks_by_round {
+            let missing = room.tracks_by_round - picked.len() as u32;
+            let extra = sqlx::query_scalar::<_, i64>(&build(None, &picked, missing))
+                .bind(room.id)
+                .fetch_all(&self.pool)
+                .await
+                .map_err(|e| StoreError::Other(e.into()))?;
+            picked.extend(extra);
+        }
+        Ok(picked)
     }
 
     async fn create_round(

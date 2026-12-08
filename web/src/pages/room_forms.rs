@@ -285,6 +285,8 @@ pub fn RoomEditPage() -> impl IntoView {
     let venue_name = RwSignal::new(String::new());
     let buzzer = RwSignal::new(false);
     let special = RwSignal::new(false);
+    let difficulty = RwSignal::new(String::new());
+    let variant_group = RwSignal::new(String::new());
     let has_password = RwSignal::new(false);
     let password = RwSignal::new(String::new());
     let attach_id = RwSignal::new(0i64);
@@ -331,6 +333,8 @@ pub fn RoomEditPage() -> impl IntoView {
                 venue_name.set(r["venue_name"].as_str().unwrap_or_default().to_string());
                 buzzer.set(r["buzzer_mode"].as_bool().unwrap_or(false));
                 special.set(r["special_rounds"].as_bool().unwrap_or(false));
+                difficulty.set(r["difficulty"].as_str().unwrap_or_default().to_string());
+                variant_group.set(r["variant_group"].as_str().unwrap_or_default().to_string());
                 has_password.set(r["has_password"].as_bool().unwrap_or(false));
                 photo_path.set(r["photo_path"].as_str().map(str::to_string));
                 mods.set(
@@ -408,6 +412,8 @@ pub fn RoomEditPage() -> impl IntoView {
                     "venue_name": venue_name.get_untracked(),
                     "buzzer_mode": buzzer.get_untracked(),
                     "special_rounds": special.get_untracked(),
+                    "difficulty": difficulty.get_untracked(),
+                    "variant_group": variant_group.get_untracked(),
                 }),
             )
             .await
@@ -657,6 +663,48 @@ pub fn RoomEditPage() -> impl IntoView {
                                 }
                             }}
                         </div>
+                        <div class="rounded-lg border border-white/10 bg-surface-base/40 p-4">
+                            <p class="mb-1 text-xs font-bold uppercase tracking-widest text-white/50">{t("Difficulty level")}</p>
+                            <p class="mb-3 text-xs text-white/40">{t("Easy only plays well-known hits, Expert leaves out the songs everyone knows.")}</p>
+                            <div class="flex flex-wrap gap-2">
+                                {[("easy", "Easy"), ("normal", "Normal"), ("hard", "Expert")].map(|(value, label)| {
+                                    view! {
+                                        <button type="button"
+                                            class=move || {
+                                                let active = {
+                                                    let d = difficulty.get();
+                                                    if d.is_empty() { value == "normal" } else { d == value }
+                                                };
+                                                if active {
+                                                    "rounded-full border border-brand-accent/60 bg-brand-accent/20 px-4 py-1.5 text-sm font-semibold text-white"
+                                                } else {
+                                                    "rounded-full border border-white/10 bg-surface-base px-4 py-1.5 text-sm text-white/60 hover:border-white/25"
+                                                }
+                                            }
+                                            on:click=move |_| difficulty.set(value.to_string())>
+                                            {t(label)}
+                                        </button>
+                                    }
+                                }).collect_view()}
+                            </div>
+                        </div>
+                        {move || {
+                            let admin = crate::auth::use_auth().user.get().map(|u| u.is_administrator).unwrap_or(false);
+                            if admin {
+                                view! {
+                                    <div class="rounded-lg border border-white/10 bg-surface-base/40 p-4">
+                                        <p class="mb-1 text-xs font-bold uppercase tracking-widest text-white/50">{t("Variant group")}</p>
+                                        <p class="mb-3 text-xs text-white/40">{t("Rooms sharing the same group appear as one card with a difficulty picker on the home page. Admin only.")}</p>
+                                        <input type="text" maxlength="80" placeholder="ex: hits-80s"
+                                            class="w-full max-w-xs rounded border border-white/10 bg-surface-base px-3 py-2 text-sm text-white"
+                                            prop:value=variant_group
+                                            on:input=move |ev| variant_group.set(event_target_value(&ev))/>
+                                    </div>
+                                }.into_any()
+                            } else {
+                                ().into_any()
+                            }
+                        }}
                         <div class="rounded-lg border border-white/10 bg-surface-base/40 p-4">
                             <p class="mb-1 text-xs font-bold uppercase tracking-widest text-white/50">{t("Hosted quiz night")}</p>
                             <p class="mb-3 text-xs text-white/40">{t("For bar & event nights animated on a TV screen.")}</p>

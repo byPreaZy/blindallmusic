@@ -32,6 +32,8 @@ pub struct RoomRow {
     pub venue_name: Option<String>,
     pub buzzer_mode: bool,
     pub special_rounds: bool,
+    pub difficulty: Option<String>,
+    pub variant_group: Option<String>,
     pub has_password: bool,
     pub user_count: i64,
     pub deleted_at: Option<chrono::DateTime<chrono::Utc>>,
@@ -70,6 +72,10 @@ pub struct RoomOptions {
     pub buzzer_mode: bool,
     pub special_rounds: bool,
     pub is_featured: Option<bool>,
+    pub difficulty: Option<String>,
+    /// Outer None leaves the column untouched (non-admin callers),
+    /// Some(None) clears the group, Some(Some(v)) sets it.
+    pub variant_group: Option<Option<String>>,
 }
 
 impl RoomRepo {
@@ -102,6 +108,12 @@ impl RoomRepo {
             venue_name: r.get("venue_name"),
             buzzer_mode: r.get("buzzer_mode"),
             special_rounds: r.try_get::<bool, _>("special_rounds").unwrap_or(false),
+            difficulty: r
+                .try_get::<Option<String>, _>("difficulty")
+                .unwrap_or(None),
+            variant_group: r
+                .try_get::<Option<String>, _>("variant_group")
+                .unwrap_or(None),
             has_password: r.get::<Option<String>, _>("password").is_some(),
             user_count: r.get("user_count"),
             deleted_at: r.get("deleted_at"),
@@ -113,6 +125,7 @@ impl RoomRepo {
         pause_between_rounds, is_public, is_pro, is_random, is_active, \
         is_chat_active, is_playing, is_autostart, is_featured, color, venue_name, buzzer_mode,\
         special_rounds, password, \
+        difficulty, variant_group, \
         user_count, deleted_at";
 
     /// True when the room has a seasonal window that excludes the current
@@ -264,6 +277,8 @@ impl RoomRepo {
              pause_between_tracks = $3, pause_between_rounds = $4, \
              is_chat_active = $5, is_autostart = $6, is_random = $7, color = $8, \
              venue_name = $10, buzzer_mode = $11, special_rounds = $12, \
+             difficulty = $13, \
+             variant_group = CASE WHEN $14 THEN $15 ELSE variant_group END, \
              is_pro = CASE WHEN $10 IS NOT NULL THEN true ELSE is_pro END \
              WHERE id = $9",
         )
@@ -279,6 +294,9 @@ impl RoomRepo {
         .bind(&o.venue_name)
         .bind(o.buzzer_mode)
         .bind(o.special_rounds)
+        .bind(&o.difficulty)
+        .bind(o.variant_group.is_some())
+        .bind(o.variant_group.as_ref().and_then(|v| v.clone()))
         .execute(&self.pool)
         .await?;
         if let Some(featured) = o.is_featured {

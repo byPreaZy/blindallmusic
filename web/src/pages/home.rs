@@ -59,6 +59,15 @@ struct HomeRoom {
     category_id: Option<i64>,
     owner_name: Option<String>,
     owner_photo: Option<String>,
+    variants: Vec<RoomVariant>,
+}
+
+#[derive(Clone, Debug)]
+struct RoomVariant {
+    id: i64,
+    slug: String,
+    difficulty: Option<String>,
+    subscriptions: i64,
 }
 
 impl HomeRoom {
@@ -80,6 +89,19 @@ impl HomeRoom {
             category_id: v["category"]["id"].as_i64(),
             owner_name: v["owner"]["name"].as_str().map(str::to_string),
             owner_photo: v["owner"]["photo"].as_str().map(str::to_string),
+            variants: v["variants"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .map(|x| RoomVariant {
+                            id: x["id"].as_i64().unwrap_or(0),
+                            slug: x["slug"].as_str().unwrap_or_default().to_string(),
+                            difficulty: x["difficulty"].as_str().map(str::to_string),
+                            subscriptions: x["subscriptions"].as_i64().unwrap_or(0),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
         }
     }
 }
@@ -418,6 +440,12 @@ fn RoomCard(room: HomeRoom) -> impl IntoView {
     let name_text = room.name;
     let owner = room.owner_name.clone().filter(|_| !is_public);
     let owner_photo = room.owner_photo.clone();
+    // Difficulty variants of the same theme: the card opens a picker modal
+    // instead of deep-linking into one specific level.
+    let variants = room.variants.clone();
+    let has_variants = !variants.is_empty();
+    let picker_open = RwSignal::new(false);
+    let modal_title = name_title.clone();
     let owner_block = owner.map(|owner_name| {
         let photo = owner_photo.map(|p| {
             let alt = owner_name.clone();
@@ -440,7 +468,13 @@ fn RoomCard(room: HomeRoom) -> impl IntoView {
                  class:game-card--live=move || playing.get() && !with_players.get()
                  class:game-card--hot=move || with_players.get()>
                 <A href=href.clone() attr:rel=if !is_public { Some("nofollow") } else { None }
-                   attr:class="relative block overflow-hidden aspect-[16/9]">
+                   attr:class="relative block overflow-hidden aspect-[16/9]"
+                   on:click=move |ev| {
+                       if has_variants {
+                           ev.prevent_default();
+                           picker_open.set(true);
+                       }
+                   }>
                     {cover}
                     <span class="game-card__scanlines" aria-hidden="true" />
                     <div class="absolute inset-0 bg-gradient-to-t from-brand-midnight via-brand-midnight/50 to-transparent" />
@@ -518,12 +552,80 @@ fn RoomCard(room: HomeRoom) -> impl IntoView {
 
                     {owner_block}
 
-                    <A href=href attr:class=move || format!("mt-auto {}", cta_class(state.get()))>
+                    <A href=href attr:class=move || format!("mt-auto {}", cta_class(state.get()))
+                       on:click=move |ev| {
+                           if has_variants {
+                               ev.prevent_default();
+                               picker_open.set(true);
+                           }
+                       }>
                         {move || cta_label(state.get())}
                         {arrow_icon()}
                     </A>
                 </div>
             </div>
+            {move || {
+                if !picker_open.get() {
+                    return ().into_any();
+                }
+                let rows: Vec<(String, String, String, i64)> = variants
+                    .iter()
+                    .map(|v| {
+                        let href = format!(
+                            "/rooms/{}",
+                            if v.slug.is_empty() { v.id.to_string() } else { v.slug.clone() }
+                        );
+                        let label = match v.difficulty.as_deref() {
+                            Some("easy") => t("Easy").to_string(),
+                            Some("hard") => t("Expert").to_string(),
+                            _ => t("Normal").to_string(),
+                        };
+                        let desc = match v.difficulty.as_deref() {
+                            Some("easy") => t("Well-known hits only").to_string(),
+                            Some("hard") => t("No obvious hits, for connoisseurs").to_string(),
+                            _ => t("The full catalog, unfiltered").to_string(),
+                        };
+                        (href, label, desc, v.subscriptions)
+                    })
+                    .collect();
+                view! {
+                    <div class="fixed inset-0 z-[90] flex items-center justify-center p-4"
+                        role="dialog" aria-modal="true"
+                        on:click=move |_| picker_open.set(false)>
+                        <div class="absolute inset-0 bg-black/80 backdrop-blur-sm" />
+                        <div class="relative w-full max-w-md rounded-2xl border border-white/10 bg-surface-raised p-6 shadow-2xl"
+                            on:click=move |ev| ev.stop_propagation()>
+                            <div class="mb-5 flex items-start justify-between gap-4">
+                                <div class="min-w-0">
+                                    <p class="text-xs font-bold uppercase tracking-widest text-white/50">{t("Choose your level")}</p>
+                                    <h3 class="mt-1 truncate text-xl font-black text-white">{modal_title.clone()}</h3>
+                                </div>
+                                <button type="button" aria-label=t("Close")
+                                    class="rounded-full border border-white/10 px-3 py-1 text-white/60 hover:border-white/30 hover:text-white"
+                                    on:click=move |_| picker_open.set(false)>
+                                    "✕"
+                                </button>
+                            </div>
+                            <div class="space-y-3">
+                                {rows.into_iter().map(|(href, label, desc, subs)| {
+                                    view! {
+                                        <A href=href attr:class="group flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-surface-base/60 px-4 py-3.5 transition-colors hover:border-brand-accent/50 hover:bg-brand-accent/10">
+                                            <div class="min-w-0">
+                                                <p class="font-bold text-white group-hover:text-brand-accent">{label}</p>
+                                                <p class="truncate text-xs text-white/50">{desc}</p>
+                                            </div>
+                                            <span class="retro-stat shrink-0">
+                                                {users_icon("h-4 w-4 shrink-0")}
+                                                <span class="tabular-nums">{subs}</span>
+                                            </span>
+                                        </A>
+                                    }
+                                }).collect_view()}
+                            </div>
+                        </div>
+                    </div>
+                }.into_any()
+            }}
         </article>
     }
 }

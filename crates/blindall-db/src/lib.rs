@@ -410,6 +410,13 @@ fn migrations() -> sqlx::migrate::Migrator {
             include_str!("../../../migrations/0050_track_popularity.sql").into(),
             false,
         ),
+        sqlx::migrate::Migration::new(
+            51,
+            "room_difficulty".into(),
+            sqlx::migrate::MigrationType::Simple,
+            include_str!("../../../migrations/0051_room_difficulty.sql").into(),
+            false,
+        ),
     ];
 
     sqlx::migrate::Migrator {

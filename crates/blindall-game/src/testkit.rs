@@ -414,5 +414,6 @@ pub fn fake_room(id: i64) -> RoomConfig {
         venue_name: None,
         buzzer_mode: false,
         special_rounds: false,
+        difficulty: None,
     }
 }

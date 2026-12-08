@@ -966,6 +966,8 @@ fn room_json(r: &blindall_db::RoomRow) -> Value {
         "venue_name": r.venue_name,
         "buzzer_mode": r.buzzer_mode,
         "special_rounds": r.special_rounds,
+        "difficulty": r.difficulty,
+        "variant_group": r.variant_group,
         "has_password": r.has_password,
         "user_count": r.user_count,
         "deleted_at": r.deleted_at,
@@ -1250,6 +1252,8 @@ pub struct UpdateOptions {
     buzzer_mode: bool,
     #[serde(default)]
     special_rounds: bool,
+    difficulty: Option<String>,
+    variant_group: Option<String>,
 }
 
 pub async fn update_options(
@@ -1366,6 +1370,42 @@ pub async fn update_options(
             );
         }
     }
+    // Difficulty stays free for everyone: it is a retention feature,
+    // not a show feature. Only administrators may link rooms into a
+    // public variant group since that powers the home page picker.
+    let difficulty = body
+        .difficulty
+        .as_deref()
+        .map(str::trim)
+        .filter(|d| !d.is_empty())
+        .map(str::to_string);
+    if let Some(d) = difficulty.as_deref() {
+        if !matches!(d, "easy" | "normal" | "hard") {
+            return validation("difficulty", "The difficulty must be easy, normal or hard.");
+        }
+    }
+    // Outer Some marks an administrator decision (write the column),
+    // the inner value is the group or None to clear it. Non-admins
+    // produce outer None so the column is left untouched.
+    let variant_group = user.is_administrator.then(|| {
+        body.variant_group
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_string)
+    });
+    if variant_group
+        .as_ref()
+        .and_then(|v| v.as_deref())
+        .map(str::len)
+        .unwrap_or(0)
+        > 80
+    {
+        return validation(
+            "variant_group",
+            "The variant group field must be at most 80 characters.",
+        );
+    }
     let options = RoomOptions {
         password: body.password,
         has_password: body.has_password.unwrap_or(false),
@@ -1382,6 +1422,8 @@ pub async fn update_options(
         buzzer_mode: body.buzzer_mode,
         special_rounds: body.special_rounds,
         is_featured: user.is_administrator.then_some(body.is_featured).flatten(),
+        difficulty,
+        variant_group,
     };
     match state.rooms.update_options(id, &options).await {
         Ok(()) => {

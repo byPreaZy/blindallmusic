@@ -184,15 +184,64 @@ pub async fn index(
         });
     }
 
+    // Rooms sharing a variant_group are difficulty variants of the same
+    // theme: collapse them into one card before pagination so counts stay
+    // honest. The representative is the most active room of the group
+    // (sort above), the others ride along as variants for the picker modal.
+    let mut groups: Vec<(CatalogRoom, Vec<CatalogRoom>)> = Vec::new();
+    let mut seen_groups: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for r in rooms.into_iter() {
+        if let Some(g) = r.variant_group.clone() {
+            if let Some(&idx) = seen_groups.get(&g) {
+                groups[idx].1.push(r);
+                continue;
+            }
+            seen_groups.insert(g, groups.len());
+            groups.push((r, vec![]));
+        } else {
+            groups.push((r, vec![]));
+        }
+    }
     // --- pagination ------------------------------------------------------
-    let total = rooms.len();
+    let total = groups.len();
     let page = q.page.unwrap_or(1).max(1);
     let last_page = total.div_ceil(PER_PAGE).max(1);
-    let data: Vec<Value> = rooms
+    let data: Vec<Value> = groups
         .into_iter()
         .skip((page - 1) * PER_PAGE)
         .take(PER_PAGE)
-        .map(|r| room_json(&r, &storage))
+        .map(|(r, variants)| {
+            // The card shows the whole group's live audience, each variant
+            // row in the modal keeps its own count.
+            let group_total: i64 = r.subscriptions
+                + variants.iter().map(|v| v.subscriptions).sum::<i64>();
+            let mut j = room_json(&r, &storage);
+            if !variants.is_empty() {
+                // Canonical order for the picker: easy, normal, hard, with
+                // the representative inserted at its own difficulty slot.
+                let rank = |d: Option<&str>| match d {
+                    Some("easy") => 0,
+                    Some("hard") => 2,
+                    _ => 1,
+                };
+                let mut all: Vec<&CatalogRoom> = vec![&r];
+                all.extend(variants.iter());
+                all.sort_by_key(|v| rank(v.difficulty.as_deref()));
+                j["variants"] = json!(all
+                    .iter()
+                    .map(|v| json!({
+                        "id": v.id,
+                        "slug": v.slug,
+                        "difficulty": v.difficulty,
+                        "subscriptions": v.subscriptions,
+                        "is_playing": v.is_playing,
+                    }))
+                    .collect::<Vec<_>>());
+                j["subscriptions"] = json!(group_total);
+                j["user_count"] = json!(group_total);
+            }
+            j
+        })
         .collect();
 
     // --- sidebar props ----------------------------------------------------

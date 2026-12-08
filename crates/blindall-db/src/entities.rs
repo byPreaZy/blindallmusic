@@ -37,6 +37,8 @@ pub struct Room {
     pub venue_name: Option<String>,
     pub buzzer_mode: bool,
     pub special_rounds: bool,
+    pub difficulty: Option<String>,
+    pub variant_group: Option<String>,
     pub password: Option<String>,
     pub user_count: i64,
     pub created_at: DateTime<Utc>,
@@ -71,6 +73,12 @@ impl Room {
             venue_name: get(r, "venue_name"),
             buzzer_mode: get(r, "buzzer_mode"),
             special_rounds: r.try_get::<bool, _>("special_rounds").unwrap_or(false),
+            difficulty: r
+                .try_get::<Option<String>, _>("difficulty")
+                .unwrap_or(None),
+            variant_group: r
+                .try_get::<Option<String>, _>("variant_group")
+                .unwrap_or(None),
             password: get(r, "password"),
             user_count: get(r, "user_count"),
             created_at: get(r, "created_at"),

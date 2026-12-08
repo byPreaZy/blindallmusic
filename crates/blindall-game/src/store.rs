@@ -17,6 +17,7 @@ pub struct RoomConfig {
     pub venue_name: Option<String>,
     pub buzzer_mode: bool,
     pub special_rounds: bool,
+    pub difficulty: Option<String>,
 }
 
 #[derive(Debug, Clone)]
