@@ -403,6 +403,13 @@ fn migrations() -> sqlx::migrate::Migrator {
             include_str!("../../../migrations/0049_special_rounds.sql").into(),
             false,
         ),
+        sqlx::migrate::Migration::new(
+            50,
+            "track_popularity".into(),
+            sqlx::migrate::MigrationType::Simple,
+            include_str!("../../../migrations/0050_track_popularity.sql").into(),
+            false,
+        ),
     ];
 
     sqlx::migrate::Migrator {

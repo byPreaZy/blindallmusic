@@ -392,17 +392,21 @@ impl MinigameRepo {
     /// Exposure-weighted pick: tracks already played in rooms are drawn
     /// proportionally to how much players have been exposed to them
     /// (round_standings.tracks_history), unplayed tracks keep weight 1 so
-    /// discovery never dies. Uses the Efraimidis-Spirakis key
-    /// power(random(), 1/w), ordering DESC picks the weighted winner in a
-    /// single scan. With an empty play history every weight is 1 and the
-    /// draw degrades to uniform, same as the fallback.
+    /// discovery never dies. Provider popularity (normalized 0-100) adds a
+    /// gentle multiplicative bias toward recognizable tracks so casual
+    /// players hit music they know more often: a top hit weights up to
+    /// ~3x an unknown track, never zero so niches stay reachable. Uses
+    /// the Efraimidis-Spirakis key power(random(), 1/w), ordering DESC
+    /// picks the weighted winner in a single scan. With an empty play
+    /// history and empty popularity every weight is 1 and the draw
+    /// degrades to uniform, same as the fallback.
     async fn pick_one_weighted(
         &self,
         answer_type_id: i64,
         require_artwork: bool,
     ) -> Result<Option<TrackCandidate>, sqlx::Error> {
         let sql = format!(
-            "WITH plays AS (                SELECT (h.value->>'track_id')::bigint AS tid, COUNT(*) AS n                FROM round_standings rs, jsonb_array_elements(rs.tracks_history) h                GROUP BY 1              )              SELECT t.id, t.playlist_id, t.provider, t.provider_id, t.preview_url, t.artwork_url              FROM tracks t              JOIN playlists p ON p.id = t.playlist_id AND p.is_public = true              JOIN track_answers ta ON ta.track_id = t.id AND ta.answer_type_id = $1              LEFT JOIN plays pl ON pl.tid = t.id              WHERE t.provider NOT IN ('youtube','audius')              AND (t.preview_url IS NOT NULL                   OR t.provider IN ('spotify','itunes','deezer'))              {} {} ORDER BY power(random(), 1.0 / (COALESCE(pl.n, 0) + 1)) DESC LIMIT 1",
+            "WITH plays AS (                SELECT (h.value->>'track_id')::bigint AS tid, COUNT(*) AS n                FROM round_standings rs, jsonb_array_elements(rs.tracks_history) h                GROUP BY 1              )              SELECT t.id, t.playlist_id, t.provider, t.provider_id, t.preview_url, t.artwork_url              FROM tracks t              JOIN playlists p ON p.id = t.playlist_id AND p.is_public = true              JOIN track_answers ta ON ta.track_id = t.id AND ta.answer_type_id = $1              LEFT JOIN plays pl ON pl.tid = t.id              WHERE t.provider NOT IN ('youtube','audius')              AND (t.preview_url IS NOT NULL                   OR t.provider IN ('spotify','itunes','deezer'))              {} {} ORDER BY power(random(), 1.0 / ((COALESCE(pl.n, 0) + 1) * (1.0 + t.popularity / 50.0))) DESC LIMIT 1",
             if require_artwork {
                 "AND t.artwork_url IS NOT NULL AND t.artwork_url ~ '^https?://'"
             } else {

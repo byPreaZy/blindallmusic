@@ -88,6 +88,18 @@ pub struct TrackFilters {
     pub sort_direction: Option<String>,
 }
 
+/// Normalize raw provider popularity onto a 0-100 scale so the daily
+/// curation can compare tracks across providers. Deezer rank spans
+/// roughly 0-1M+ (top hits near 900k), Spotify is natively 0-100.
+/// Unknown providers and missing data normalize to 0.
+pub fn normalize_popularity(provider: &str, raw: i64) -> i64 {
+    match provider {
+        "deezer" => (raw / 10_000).clamp(0, 100),
+        "spotify" => raw.clamp(0, 100),
+        _ => 0,
+    }
+}
+
 /// Outcome of `upsert_track`: `Limit` means the playlist owner's plan
 /// cap rejected a genuinely new row (re-imports never hit it).
 #[derive(Debug)]
@@ -684,6 +696,7 @@ impl PlaylistRepo {
     /// plan cap (None = unlimited): enforced inside the transaction under
     /// a row lock so concurrent imports cannot race past it. Re-adding an
     /// existing (provider, provider_id) pair is an update and never counts.
+    #[allow(clippy::too_many_arguments)]
     pub async fn upsert_track(
         &self,
         playlist_id: i64,
@@ -696,6 +709,7 @@ impl PlaylistRepo {
         artist_name: &str,
         track_name: &str,
         max_tracks: Option<i64>,
+        provider_popularity: i64,
     ) -> Result<i64, TrackUpsertError> {
         let mut tx = self.pool.begin().await?;
         if let Some(cap) = max_tracks {
@@ -725,16 +739,18 @@ impl PlaylistRepo {
             }
         }
         let now = Utc::now();
+        let popularity = normalize_popularity(provider, provider_popularity);
         // Atomic upsert on the (playlist, provider, provider_id) natural key -
         // the old SELECT-then-INSERT raced under concurrent imports.
         let track_id = sqlx::query_scalar::<_, i64>(
             "INSERT INTO tracks (user_id, playlist_id, provider, provider_id, \
-             provider_url, preview_url, artwork_url, created_at, updated_at) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
+             provider_url, preview_url, artwork_url, popularity, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $10, $8, $9) \
              ON CONFLICT (playlist_id, provider, provider_id) \
              DO UPDATE SET provider_url = EXCLUDED.provider_url, \
                  preview_url = EXCLUDED.preview_url, \
                  artwork_url = EXCLUDED.artwork_url, \
+                 popularity = GREATEST(tracks.popularity, EXCLUDED.popularity), \
                  updated_at = EXCLUDED.updated_at \
              RETURNING id",
         )
@@ -747,6 +763,7 @@ impl PlaylistRepo {
         .bind(artwork_url)
         .bind(now)
         .bind(now)
+        .bind(popularity)
         .fetch_one(&mut *tx)
         .await?;
 
@@ -1116,10 +1133,10 @@ impl PlaylistRepo {
         let now = Utc::now();
         let new_id: Option<i64> = sqlx::query_scalar::<_, i64>(
             "INSERT INTO tracks (user_id, playlist_id, provider, provider_id, \
-             provider_url, preview_url, artwork_url, dificulty, hint, \
+             provider_url, preview_url, artwork_url, dificulty, hint, popularity, \
              created_at, updated_at) \
              SELECT $1, $2, provider, provider_id, provider_url, preview_url, \
-             artwork_url, dificulty, hint, $3, $4 FROM tracks WHERE id = $5 RETURNING id",
+             artwork_url, dificulty, hint, popularity, $3, $4 FROM tracks WHERE id = $5 RETURNING id",
         )
         .bind(user_id)
         .bind(playlist_id)

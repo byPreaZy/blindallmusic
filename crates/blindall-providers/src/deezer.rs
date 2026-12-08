@@ -56,6 +56,28 @@ impl DeezerClient {
         Ok(tracks)
     }
 
+    /// Raw Deezer `rank` for one track id, used by the popularity
+    /// backfill. Returns None when the track is gone or unreadable so
+    /// the caller leaves the stored score untouched.
+    pub async fn track_rank(&self, track_id: &str) -> Result<Option<i64>, ProviderError> {
+        let url = format!(
+            "https://api.deezer.com/track/{}",
+            urlencoded(track_id.trim())
+        );
+        let resp = self.http.get(&url).send().await.map_err(|e| {
+            tracing::error!(error = %e, "deezer track lookup failed");
+            ProviderError::new("deezer", "Deezer service is temporarily unavailable", 500)
+        })?;
+        if !resp.status().is_success() {
+            return Ok(None);
+        }
+        let j = resp.json::<Value>().await.unwrap_or_default();
+        if j["error"].is_object() {
+            return Ok(None);
+        }
+        Ok(j["rank"].as_i64())
+    }
+
     pub async fn find_playlist(&self, playlist_id: &str) -> Result<Value, ProviderError> {
         let url = format!(
             "https://api.deezer.com/playlist/{}",

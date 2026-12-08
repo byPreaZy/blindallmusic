@@ -398,6 +398,8 @@ pub struct StoreTrackBody {
     track_name: String,
     preview_url: String,
     artwork_url: String,
+    #[serde(default)]
+    provider_popularity: i64,
 }
 
 pub async fn store_track(
@@ -449,6 +451,7 @@ pub async fn store_track(
             &b.artist_name,
             &b.track_name,
             max_tracks,
+            b.provider_popularity,
         )
         .await
     {
@@ -1026,6 +1029,7 @@ pub async fn import_provider_playlist(
                     &artist,
                     &t.track_name,
                     max_tracks,
+                    t.provider_popularity,
                 )
                 .await
             {

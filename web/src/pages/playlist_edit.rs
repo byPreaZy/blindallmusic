@@ -900,6 +900,7 @@ fn ProviderSearch(
                 "track_name": r.track_name,
                 "preview_url": r.preview_url.unwrap_or_default(),
                 "artwork_url": r.artwork_url.unwrap_or_default(),
+                "provider_popularity": r.provider_popularity,
             });
             match api::post::<Value, _>(&format!("/api/v1/playlists/{playlist_id}/tracks"), &body)
                 .await

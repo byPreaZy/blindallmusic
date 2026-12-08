@@ -66,7 +66,7 @@ COPY migrations ./migrations
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/build/target \
     cargo build --release -p blindall-server \
- && mkdir -p /out && cp target/release/blindall-server /out/
+ && mkdir -p /out && cp target/release/blindall-server target/release/backfill_popularity /out/
 
 # ------------------------------------------------------------------ runtime
 FROM debian:bookworm-slim AS runtime
@@ -79,6 +79,7 @@ RUN apt-get update \
  && mkdir -p /app/storage && chown -R blindall:blindall /app
 
 COPY --from=server-build /out/blindall-server /usr/local/bin/blindall-server
+COPY --from=server-build /out/backfill_popularity /usr/local/bin/backfill_popularity
 COPY --from=web-build    /build/dist          /app/web/dist
 
 USER blindall
