@@ -881,6 +881,7 @@ pub fn RoomPage() -> impl IntoView {
             let url = e["next_track_audio_url"]
                 .as_str()
                 .or(e["next_track_preview_url"].as_str())
+                .filter(|u| u.starts_with("http"))
                 .map(str::to_string);
             next_audio_url.set(e["next_track_id"].as_i64().zip(url));
             if let Some(tp) = e.get("track").cloned() {

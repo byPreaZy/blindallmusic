@@ -421,7 +421,11 @@ pub fn Player(
                             play_now();
                             return;
                         }
-                        let src = tr.audio.clone().or(tr.preview_url.clone());
+                        let src = tr
+                            .audio
+                            .clone()
+                            .or(tr.preview_url.clone())
+                            .filter(|u| u.starts_with("http"));
                         match src {
                             Some(url) => {
                                 a.set_src(&url);
