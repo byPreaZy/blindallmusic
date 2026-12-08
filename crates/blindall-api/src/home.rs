@@ -67,6 +67,7 @@ fn room_json(r: &CatalogRoom, storage: &std::sync::Arc<dyn crate::storage::Stora
         "user_count": r.subscriptions,
         "rounds_count": r.rounds_count,
         "tracks_count": r.tracks_count,
+        "difficulty": r.difficulty,
         "category": r.category_id.map(|id| json!({
             "id": id,
             "name": r.category_name,
@@ -191,7 +192,7 @@ pub async fn index(
     let mut groups: Vec<(CatalogRoom, Vec<CatalogRoom>)> = Vec::new();
     let mut seen_groups: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     for r in rooms.into_iter() {
-        if let Some(g) = r.variant_group.clone() {
+        if let Some(g) = r.variant_group.clone().filter(|g| !g.is_empty()) {
             if let Some(&idx) = seen_groups.get(&g) {
                 groups[idx].1.push(r);
                 continue;

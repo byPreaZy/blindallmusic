@@ -59,6 +59,7 @@ struct HomeRoom {
     category_id: Option<i64>,
     owner_name: Option<String>,
     owner_photo: Option<String>,
+    difficulty: Option<String>,
     variants: Vec<RoomVariant>,
 }
 
@@ -89,6 +90,7 @@ impl HomeRoom {
             category_id: v["category"]["id"].as_i64(),
             owner_name: v["owner"]["name"].as_str().map(str::to_string),
             owner_photo: v["owner"]["photo"].as_str().map(str::to_string),
+            difficulty: v["difficulty"].as_str().map(str::to_string),
             variants: v["variants"]
                 .as_array()
                 .map(|a| {
@@ -440,11 +442,14 @@ fn RoomCard(room: HomeRoom) -> impl IntoView {
     let name_text = room.name;
     let owner = room.owner_name.clone().filter(|_| !is_public);
     let owner_photo = room.owner_photo.clone();
-    // Difficulty variants of the same theme: the card opens a picker modal
-    // instead of deep-linking into one specific level.
+    // Every card opens a difficulty picker modal: the three levels are
+    // independent rooms, cloned on demand by the enter endpoint.
     let variants = room.variants.clone();
-    let has_variants = !variants.is_empty();
+    let base_difficulty = room.difficulty.clone();
     let picker_open = RwSignal::new(false);
+    let picker_pending = RwSignal::new(false);
+    let enter_room_id = room.id;
+    let navigate_enter = StoredValue::new(use_navigate());
     let modal_title = name_title.clone();
     let owner_block = owner.map(|owner_name| {
         let photo = owner_photo.map(|p| {
@@ -470,10 +475,8 @@ fn RoomCard(room: HomeRoom) -> impl IntoView {
                 <A href=href.clone() attr:rel=if !is_public { Some("nofollow") } else { None }
                    attr:class="relative block overflow-hidden aspect-[16/9]"
                    on:click=move |ev| {
-                       if has_variants {
-                           ev.prevent_default();
-                           picker_open.set(true);
-                       }
+                       ev.prevent_default();
+                       picker_open.set(true);
                    }>
                     {cover}
                     <span class="game-card__scanlines" aria-hidden="true" />
@@ -554,10 +557,8 @@ fn RoomCard(room: HomeRoom) -> impl IntoView {
 
                     <A href=href attr:class=move || format!("mt-auto {}", cta_class(state.get()))
                        on:click=move |ev| {
-                           if has_variants {
-                               ev.prevent_default();
-                               picker_open.set(true);
-                           }
+                           ev.prevent_default();
+                           picker_open.set(true);
                        }>
                         {move || cta_label(state.get())}
                         {arrow_icon()}
@@ -568,26 +569,29 @@ fn RoomCard(room: HomeRoom) -> impl IntoView {
                 if !picker_open.get() {
                     return ().into_any();
                 }
-                let rows: Vec<(String, String, String, i64)> = variants
-                    .iter()
-                    .map(|v| {
-                        let href = format!(
-                            "/rooms/{}",
-                            if v.slug.is_empty() { v.id.to_string() } else { v.slug.clone() }
-                        );
-                        let label = match v.difficulty.as_deref() {
-                            Some("easy") => t("Easy").to_string(),
-                            Some("hard") => t("Expert").to_string(),
-                            _ => t("Normal").to_string(),
-                        };
-                        let desc = match v.difficulty.as_deref() {
-                            Some("easy") => t("Well-known hits only").to_string(),
-                            Some("hard") => t("No obvious hits, for connoisseurs").to_string(),
-                            _ => t("The full catalog, unfiltered").to_string(),
-                        };
-                        (href, label, desc, v.subscriptions)
-                    })
-                    .collect();
+                // Live headcount per level: the base room counts toward its
+                // own difficulty, variants toward theirs.
+                let grouped = !variants.is_empty();
+                let count_for = |key: Option<&str>| -> i64 {
+                    if grouped {
+                        return variants
+                            .iter()
+                            .filter(|v| v.difficulty.as_deref() == key)
+                            .map(|v| v.subscriptions)
+                            .sum();
+                    }
+                    let own = base_difficulty.as_deref();
+                    if own == key || (key.is_none() && own.is_none()) {
+                        subs.get()
+                    } else {
+                        0
+                    }
+                };
+                let rows: Vec<(Option<String>, String, String, i64)> = vec![
+                    (Some("easy".to_string()), t("Easy").to_string(), t("Well-known hits only").to_string(), count_for(Some("easy"))),
+                    (None, t("Normal").to_string(), t("The full catalog, unfiltered").to_string(), count_for(None)),
+                    (Some("hard".to_string()), t("Expert").to_string(), t("No obvious hits, for connoisseurs").to_string(), count_for(Some("hard"))),
+                ];
                 view! {
                     <div class="fixed inset-0 z-[90] flex items-center justify-center p-4"
                         role="dialog" aria-modal="true"
@@ -607,9 +611,33 @@ fn RoomCard(room: HomeRoom) -> impl IntoView {
                                 </button>
                             </div>
                             <div class="space-y-3">
-                                {rows.into_iter().map(|(href, label, desc, subs)| {
+                                {rows.into_iter().map(|(difficulty, label, desc, subs)| {
+                                    let enter = move |_| {
+                                        if picker_pending.get() {
+                                            return;
+                                        }
+                                        picker_pending.set(true);
+                                        let difficulty = difficulty.clone();
+                                        leptos::task::spawn_local(async move {
+                                            let url = format!("/api/v1/rooms/{enter_room_id}/enter");
+                                            let body = serde_json::json!({ "difficulty": difficulty });
+                                            match crate::api::post::<serde_json::Value, _>(&url, &body).await {
+                                                Ok(res) => {
+                                                    let slug = res["slug"].as_str().map(str::to_string);
+                                                    let dest = match slug {
+                                                        Some(s) if !s.is_empty() => format!("/rooms/{s}"),
+                                                        _ => format!("/rooms/{}", res["id"].as_i64().unwrap_or(0)),
+                                                    };
+                                                    navigate_enter.with_value(|n| n(&dest, Default::default()));
+                                                }
+                                                Err(_) => picker_pending.set(false),
+                                            }
+                                        });
+                                    };
                                     view! {
-                                        <A href=href attr:class="group flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-surface-base/60 px-4 py-3.5 transition-colors hover:border-brand-accent/50 hover:bg-brand-accent/10">
+                                        <button type="button"
+                                            class="group flex w-full items-center justify-between gap-3 rounded-xl border border-white/10 bg-surface-base/60 px-4 py-3.5 text-left transition-colors hover:border-brand-accent/50 hover:bg-brand-accent/10"
+                                            on:click=enter>
                                             <div class="min-w-0">
                                                 <p class="font-bold text-white group-hover:text-brand-accent">{label}</p>
                                                 <p class="truncate text-xs text-white/50">{desc}</p>
@@ -618,7 +646,7 @@ fn RoomCard(room: HomeRoom) -> impl IntoView {
                                                 {users_icon("h-4 w-4 shrink-0")}
                                                 <span class="tabular-nums">{subs}</span>
                                             </span>
-                                        </A>
+                                        </button>
                                     }
                                 }).collect_view()}
                             </div>

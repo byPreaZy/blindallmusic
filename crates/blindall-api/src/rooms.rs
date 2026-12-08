@@ -1256,6 +1256,42 @@ pub struct UpdateOptions {
     variant_group: Option<String>,
 }
 
+
+/// Player-facing room entry with a difficulty level: resolves the right
+/// variant of the room, cloning it on demand when missing. Public endpoint,
+/// joining a room never requires ownership.
+pub async fn enter(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    body: Option<Json<Value>>,
+) -> Response {
+    let target = body
+        .and_then(|b| b.0.get("difficulty").cloned())
+        .and_then(|v| v.as_str().map(str::to_string))
+        .and_then(|d| match d.as_str() {
+            "easy" => Some("easy".to_string()),
+            "hard" => Some("hard".to_string()),
+            _ => None,
+        });
+    match state
+        .rooms
+        .enter_with_difficulty(id, target.as_deref())
+        .await
+    {
+        Ok(Some((room_id, slug))) => Json(json!({ "id": room_id, "slug": slug })).into_response(),
+        Ok(None) => (
+            StatusCode::NOT_FOUND,
+            Json(json!({"error": "room_not_found"})),
+        )
+            .into_response(),
+        Err(_) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"error": "enter_failed"})),
+        )
+            .into_response(),
+    }
+}
+
 pub async fn update_options(
     State(state): State<AppState>,
     Path(id): Path<i64>,

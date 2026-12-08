@@ -254,6 +254,103 @@ impl RoomRepo {
         Ok(id)
     }
 
+
+    /// Resolve the room a player should join for a given difficulty level,
+    /// cloning the source room on demand when the variant does not exist yet.
+    /// Returns (id, slug).
+    pub async fn enter_with_difficulty(
+        &self,
+        source_id: i64,
+        target: Option<&str>,
+    ) -> Result<Option<(i64, String)>, sqlx::Error> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("SELECT pg_advisory_xact_lock($1)")
+            .bind(source_id)
+            .execute(&mut *tx)
+            .await?;
+        let source = sqlx::query_as::<_, (i64, String, Option<String>, Option<String>)>(
+            "SELECT id, slug, difficulty, variant_group FROM rooms              WHERE id = $1 AND deleted_at IS NULL AND is_active = true",
+        )
+        .bind(source_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((sid, sslug, sdiff, sgroup)) = source else {
+            return Ok(None);
+        };
+        if sdiff.as_deref() == target {
+            tx.commit().await?;
+            return Ok(Some((sid, sslug)));
+        }
+        let group = match sgroup.filter(|g| !g.is_empty()) {
+            Some(g) => g,
+            None => {
+                let g = format!("auto-{sid}");
+                sqlx::query("UPDATE rooms SET variant_group = $1 WHERE id = $2")
+                    .bind(&g)
+                    .bind(sid)
+                    .execute(&mut *tx)
+                    .await?;
+                g
+            }
+        };
+        let existing = sqlx::query_as::<_, (i64, String)>(
+            "SELECT id, slug FROM rooms              WHERE variant_group = $1 AND deleted_at IS NULL AND is_active = true              AND COALESCE(difficulty, '') = COALESCE($2, '')              ORDER BY id LIMIT 1",
+        )
+        .bind(&group)
+        .bind(target)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some(found) = existing {
+            tx.commit().await?;
+            return Ok(Some(found));
+        }
+        let base_slug = blindall_core::sanitize::str_slug(
+            &format!("{}-{}", sslug, target.unwrap_or("normal")),
+            '-',
+        );
+        let mut slug = base_slug.clone();
+        let mut count = 0;
+        loop {
+            let taken: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM rooms WHERE slug = $1)")
+                .bind(&slug)
+                .fetch_one(&mut *tx)
+                .await?;
+            if !taken {
+                break;
+            }
+            slug = format!("{base_slug}-{count}");
+            count += 1;
+        }
+        let new_id = sqlx::query_scalar::<_, i64>(
+            "INSERT INTO rooms (user_id, name, description, category_id, photo_path, slug,              tracks_by_round, track_duration, pause_between_tracks, pause_between_rounds,              is_public, is_pro, is_random, is_active, is_chat_active, is_autostart, is_featured,              discord_webhook_url, color, password, venue_name, visible_months, buzzer_mode,              special_rounds, difficulty, variant_group, created_at, updated_at)              SELECT user_id, name, description, category_id, photo_path, $2,              tracks_by_round, track_duration, pause_between_tracks, pause_between_rounds,              is_public, is_pro, is_random, true, is_chat_active, is_autostart, false,              discord_webhook_url, color, password, venue_name, visible_months, buzzer_mode,              special_rounds, $3, $4, $5, $5 FROM rooms WHERE id = $1 RETURNING id",
+        )
+        .bind(sid)
+        .bind(&slug)
+        .bind(target)
+        .bind(&group)
+        .bind(chrono::Utc::now())
+        .fetch_one(&mut *tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO playlist_room (playlist_id, room_id, created_at, updated_at)              SELECT playlist_id, $1, $2, $2 FROM playlist_room WHERE room_id = $3",
+        )
+        .bind(new_id)
+        .bind(chrono::Utc::now())
+        .bind(sid)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "INSERT INTO moderables (user_id, moderable_type, moderable_id, created_at, updated_at) SELECT user_id, moderable_type, $1, $2, $2 FROM moderables WHERE moderable_type = 'App\\Models\\Room' AND moderable_id = $3",
+        )
+        .bind(new_id)
+        .bind(chrono::Utc::now())
+        .bind(sid)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(Some((new_id, slug)))
+    }
+
     pub async fn update_fields(
         &self,
         id: i64,

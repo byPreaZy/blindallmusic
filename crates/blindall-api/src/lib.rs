@@ -129,6 +129,10 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/api/v1/rooms/{id}/edit", get(rooms::edit))
         .route(
+            "/api/v1/rooms/{id}/enter",
+            post(rooms::enter),
+        )
+        .route(
             "/api/v1/rooms/{id}/restore",
             axum::routing::put(rooms::restore),
         )
