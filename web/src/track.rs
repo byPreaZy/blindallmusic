@@ -72,30 +72,54 @@ fn session_id() -> String {
     random_id()
 }
 
-/// Capture UTM parameters from the current URL on first touch only.
-/// Later internal navigation never overwrites the acquisition source.
+/// Capture acquisition attribution on first touch only. Later internal
+/// navigation never overwrites it. UTM parameters win when present;
+/// otherwise the external referrer host is used, so plainly shared links
+/// (social posts without UTM tags) still carry attribution.
 pub fn capture_utm() {
     let Some(w) = web_sys::window() else { return };
-    let Ok(search) = w.location().search() else { return };
-    if !search.contains("utm_") {
-        return;
-    }
     let Some(s) = storage() else { return };
     // First-touch: never overwrite an existing attribution.
     if let Ok(Some(_)) = s.get_item(UTM_KEY) {
         return;
     }
-    let params = web_sys::UrlSearchParams::new_with_str(&search).ok();
-    let Some(params) = params else { return };
-    let get = |k: &str| params.get(k).unwrap_or_default();
-    let utm = json!({
-        "utm_source": get("utm_source"),
-        "utm_medium": get("utm_medium"),
-        "utm_campaign": get("utm_campaign"),
-    });
-    if utm["utm_source"].as_str().unwrap_or_default().is_empty() {
+    let search = w.location().search().unwrap_or_default();
+    if search.contains("utm_") {
+        let params = web_sys::UrlSearchParams::new_with_str(&search).ok();
+        let Some(params) = params else { return };
+        let get = |k: &str| params.get(k).unwrap_or_default();
+        let utm = json!({
+            "utm_source": get("utm_source"),
+            "utm_medium": get("utm_medium"),
+            "utm_campaign": get("utm_campaign"),
+        });
+        if utm["utm_source"].as_str().unwrap_or_default().is_empty() {
+            return;
+        }
+        let _ = s.set_item(UTM_KEY, &utm.to_string());
         return;
     }
+    let referrer = w.document().map(|d| d.referrer()).unwrap_or_default();
+    if !referrer.starts_with("http") {
+        return;
+    }
+    let after_scheme = referrer.split("://").nth(1).unwrap_or_default();
+    let host_port = after_scheme.split('/').next().unwrap_or_default();
+    let bare = host_port.split(':').next().unwrap_or_default();
+    let host = bare.strip_prefix("www.").unwrap_or(bare);
+    if host.is_empty() {
+        return;
+    }
+    let self_raw = w.location().host().unwrap_or_default();
+    let self_host = self_raw.strip_prefix("www.").unwrap_or(self_raw.as_str());
+    if host == self_host {
+        return;
+    }
+    let utm = json!({
+        "utm_source": host,
+        "utm_medium": "referral",
+        "utm_campaign": "",
+    });
     let _ = s.set_item(UTM_KEY, &utm.to_string());
 }
 
